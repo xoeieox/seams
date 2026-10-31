@@ -160,8 +160,6 @@ textarea:focus, input:focus { outline: 2px solid var(--t-muted); outline-offset:
 .side h3 { margin-top: 0; }
 /* last-line add: the one-text-block model keeps one continuous text; the board's per-line
    grid maps onto per-segment spans, so "add a line" is an append that lands as your words */
-.addline { display: flex; gap: var(--t-sp-1); align-items: center; margin: 0 0 var(--t-sp-2); }
-.addline input { font-size: 0.98rem; padding: 0.5rem 0.7rem; }
 /* deposits: entry point from any verified badge card (board-1c); cards list every key that
    ever deposited, its badge state, and its count - the truth behind it is the same public
    /api/deposits?node_key= view the export feeds */
@@ -230,3 +228,11 @@ textarea:focus, input:focus { outline: 2px solid var(--t-muted); outline-offset:
 .river .rnode.dep { border-width: 2px; }
 .river .rnode:hover, .river .rnode:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
 .rends { display: flex; justify-content: space-between; }
+
+/* timeline legend: the same ring language as the nodes, drawn small */
+.rlegend { list-style: none; margin: 0.25rem 0 1rem; padding: 0; display: grid; gap: 0.3rem; color: var(--t-muted); font-size: 0.85rem; }
+.rlegend li { display: flex; align-items: center; gap: 0.2rem; }
+.lgdot { display: inline-block; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px dashed var(--t-muted); background: var(--t-panel); margin-right: 0.35rem; }
+.lgdot.ok { border: 2px solid var(--t-ink); }
+.lgdot.rev { border-radius: 3px; }
+.lgdot.dep { width: 12px; height: 12px; margin: 0 0.55rem 0 0.2rem; }

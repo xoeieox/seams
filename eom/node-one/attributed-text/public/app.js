@@ -285,7 +285,7 @@
     const color = btn('Colour by author', () => { colorOn = !colorOn; store.set('color', colorOn ? '1' : '0'); render(); });
     color.setAttribute('aria-pressed', String(colorOn));
     bar.append(btn('Edit', () => { location.hash = '#/edit'; }, 'primary'), color,
-      linkBtn('Deposits', '#/deposits'), linkBtn(`Names (${state.authors.length})`, '#/names'), linkBtn('History', '#/history'), linkBtn('Timeline', '#/timeline'));
+      linkBtn('Landings', '#/deposits'), linkBtn(`Names (${state.authors.length})`, '#/names'), linkBtn('History', '#/history'), linkBtn('Timeline', '#/timeline'));
     app.classList.add('wide');
     const left = el('div');
     // arrival banner: /demo?landed=<hash> (the launcher's "see it land" ends here; the launcher
@@ -297,26 +297,6 @@
     const wa = writingAs();
     left.append(wa);
     left.append(withTip(textBlock(state.segs, state.authors, { color: colorOn })));
-    // last-line add (board-1c, mapped onto the one-text-block model): an append lands as
-    // this browser's words, like any other edit - no separate data path, no seeded rows.
-    const addIn = el('input'); addIn.maxLength = 400; addIn.placeholder = 'Add a line at the end\u2026';
-    addIn.setAttribute('aria-label', 'Add a line at the end');
-    const addMsg = el('div');
-    const addBtn = btn('Add', async () => {
-      const t = addIn.value.trim();
-      const nm = wa.input.value.trim();
-      if (!t) { addIn.focus(); return; }
-      if (!nm) { addMsg.replaceChildren(el('p', 'notice err ui', 'Type the name this change carries first (writing as, above).')); wa.input.focus(); return; }
-      addBtn.disabled = true;
-      try {
-        const fresh = await refresh();                                  // base on the newest v
-        const text = fresh.segs.map((s) => s[0]).join('') + (/\n$/.test(fresh.segs.at(-1)[0]) ? '' : '\n') + t + '\n';
-        const r = await post('/api/edit', { name: nm, text, base_v: fresh.v });
-        state = r.state; addIn.value = ''; await viewMain();
-      } catch (e) { addMsg.replaceChildren(el('p', 'notice err ui', e.message)); }
-      addBtn.disabled = false;
-    });
-    const add = el('div', 'addline ui'); add.append(addIn, addBtn); left.append(add, addMsg);
     const meta = el('p', 'meta ui', `Version ${state.v} · ${state.kind === 'revert' ? 'restored by admin' : 'last changed by ' + state.name}, ${ago(state.ts)}`);
     const mb = verifyBadge(state.name, map); if (mb) meta.append(' ', mb);
     left.append(meta, bar, foot());
@@ -463,6 +443,17 @@
     return { axis: timed ? 'time' : 'order', lanes, nodes, refused, skipped };
   }
   // ===== RIVER-MODEL-END =====
+  // The timeline's key, drawn with the same ring/size language as the nodes it explains (static, not links).
+  function riverLegend() {
+    const ul = el('ul', 'rlegend ui');
+    for (const [cls, text] of [
+      ['lgdot ok', 'a key whose signature the gateway checked'],
+      ['lgdot claim', 'a name as typed, or a key not checked: a claim'],
+      ['lgdot rev', 'a restore'],
+      ['lgdot dep', 'a deposit sent through the gate (small)'],
+    ]) { const li = el('li'); const d = el('span', cls); d.setAttribute('aria-hidden', 'true'); li.append(d, el('span', '', ' - ' + text)); ul.append(li); }
+    return ul;
+  }
   async function viewTimeline() {
     const [vs, map] = await Promise.all([api('/api/versions'), verifMap()]);
     let entries = []; try { entries = ((await exportX()) || {}).entries || []; } catch { /* export paused: page versions still draw, deposits wait */ }
@@ -491,7 +482,8 @@
     if (m.refused.length) foot.push(`${m.refused.length} ${m.refused.length === 1 ? 'entry claims' : 'entries claim'} a branch and ${m.refused.length === 1 ? 'is' : 'are'} not drawn.`);
     if (m.axis === 'order') foot.push('Some entries have no usable time, so dots are in sequence order, not clock time.');
     mount(nav('#/', '← Back'), el('h2', '', 'How this text changed'),
-      el('p', 'meta ui', 'Left to right is real time. One row per author; bigger dot, bigger edit; a small square-cornered dot is a restore, a small dot is a deposit. Solid ring: a key whose signature the gateway checked. Dashed ring: a name as typed, or a key not checked, a claim. Tap a dot to open it.'),
+      el('p', 'meta ui', 'Left to right is real time. One row per author; bigger dot, bigger edit.'),
+      riverLegend(),
       river, ends, el('p', 'meta ui', foot.join(' ')));
   }
 
@@ -545,8 +537,8 @@
   async function viewDeposits() {
     let x = null;
     try { x = await exportX(); } catch { /* quiet gateway: say so, never assume */ }
-    const parts = [nav('#/', '← Back'), el('h2', '', 'Deposits'),
-      el('p', 'meta ui', 'Every key and name that ever deposited on this node, with its honest state. The truth is the export; this page only reads it.')];
+    const parts = [nav('#/', '← Back'), el('h2', '', 'Landings'),
+      el('p', 'meta ui', 'Everything that has landed on this demo node, sorted by whether a key was behind it. The truth is the export; this page only reads it.')];
     if (!x) {
       parts.push(el('p', 'notice err ui', 'The gateway is not answering right now - no deposits shown, none invented. Try again in a moment.'));
     } else {
@@ -564,17 +556,20 @@
       for (const row of byRef.values()) keys.push(row);
       keys.sort((a, b) => (a.verified === b.verified ? b.lastTs.localeCompare(a.lastTs) : a.lastTs < b.lastTs ? 1 : -1));
       const lint = el('p', 'meta ui', `${x.entries.length} landings on the log · integrity ${x.integrity && x.integrity.ok ? 'ok' : 'QUARANTINED'} · wire ${x.wire}`);
-      parts.push(lint, el('div', ''));
-      const ul = el('ul', 'dcards');
-      for (const k of keys) {
+      parts.push(lint);
+      const card = (k) => {
         const li = el('li');
         const a = el('a'); a.href = '#/d/' + encodeURIComponent(k.ref);
         const badge = el('span', k.verified ? 'vbadge' : 'claimtag', isEdKey(k.ref) ? (k.verified ? `✓ verified · ${k.fp}` : 'claim') : (k.verified ? '✓ verified · ' + k.fp : 'claim'));
         const who = el('span', '', isEdKey(k.ref) ? `key · ${k.fp}` : k.ref.replace(/^name:/, ''));
-        const sub = el('span', 'sub', `${k.count} deposit${k.count === 1 ? '' : 's'} · last ${ago(k.lastTs)}`);
-        a.append(who, badge, sub); li.append(a); ul.append(li);
-      }
-      parts.push(ul);
+        const sub = el('span', 'sub', `${k.count} landing${k.count === 1 ? '' : 's'} · last ${ago(k.lastTs)}`);
+        a.append(who, badge, sub); li.append(a); return li;
+      };
+      const signed = keys.filter((k) => isEdKey(k.ref)), open = keys.filter((k) => !isEdKey(k.ref));
+      parts.push(el('h3', 'ui', 'From keys'), el('p', 'meta ui', 'In Seams, a deposit comes from a key and carries its signature. A checked signature is shown as verified; a key whose signature was not checked is still just a claim.'));
+      if (signed.length) { const ul = el('ul', 'dcards'); signed.forEach((k) => ul.append(card(k))); parts.push(ul); } else parts.push(el('p', 'meta ui', 'No key has deposited here yet.'));
+      parts.push(el('h3', 'ui', 'From typed names'), el('p', 'meta ui', 'This demo is open on purpose: anyone can change the text with a typed name, no setup. That is a feature of this demo page, not how Seams deposits work, and these stay labelled claims, forever.'));
+      if (open.length) { const ul = el('ul', 'dcards'); open.forEach((k) => ul.append(card(k))); parts.push(ul); }
     }
     parts.push(foot());
     mount(...parts);
