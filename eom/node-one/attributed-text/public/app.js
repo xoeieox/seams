@@ -2,7 +2,7 @@
   'use strict';
   const app = document.getElementById('app');
   let state = null;                 // current text + authors
-  let colorOn = false;                // Colour by author is off until asked for (owner direction 2026-10-31: the text is the page)
+  let colorOn = true;                 // Colour by author defaults ON (owner 2026-10-31): an amalgam looks like one; a single-author text stays plain (see textBlock)
   let draft = null;                 // unsaved edit text survives view changes
   let timer = null;
 
@@ -10,7 +10,7 @@
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
   };
-  colorOn = store.get('color') === '1';   // only an explicit tap on Colour by author turns colours on
+  colorOn = store.get('color') !== '0';   // only an explicit persisted '0' turns colours off
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const api = async (path, opts) => {
@@ -181,6 +181,8 @@
 
   // Render segments as spans. opts.color: tint by author. opts.only: highlight just this author name.
   function textBlock(segs, authors, opts = {}) {
+    // colour only means something when more than one hand is in the text: one author stays plain
+    if (opts.color && authors.length < 2) opts = { ...opts, color: false };
     const box = el('div', 'text' + (opts.color ? ' color' : '') + (opts.only ? ' dim' : ''));
     box.setAttribute('role', 'document');
     // one block per authored line: when a phone has to wrap a line, the continuation hangs indented,
@@ -259,7 +261,8 @@
     const bar = el('div', 'bar ui');
     const color = btn('Colour by author', () => { colorOn = !colorOn; store.set('color', colorOn ? '1' : '0'); render(); });
     color.setAttribute('aria-pressed', String(colorOn));
-    bar.append(btn('Edit publicly', () => { location.hash = '#/edit'; }, 'primary'), color,
+    const multi = state.authors.length > 1;
+    bar.append(btn('Edit publicly', () => { location.hash = '#/edit'; }, 'primary'), ...(multi ? [color] : []),
       linkBtn(`Names (${state.authors.length})`, '#/names'), linkBtn('History', '#/history'), linkBtn('Timeline', '#/timeline'), linkBtn('Landings', '#/deposits'));
     const meta = el('p', 'meta ui', `Version ${state.v} · ${state.kind === 'revert' ? 'restored by admin' : 'last changed by ' + state.name}, ${ago(state.ts)}`);
     const mb = verifyBadge(state.name, map); if (mb) meta.append(' ', mb);
