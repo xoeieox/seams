@@ -50,7 +50,22 @@ body { margin: 0; background: var(--t-bg); color: var(--t-ink); font: 1.2rem/1.7
 #app { max-width: 38rem; margin: 0 auto; padding: 2.5rem 1.25rem calc(3rem + env(safe-area-inset-bottom)); min-height: 100vh; }
 .ui { font: 0.95rem/1.4 var(--t-ui); }
 kbd, code, .mono { font-family: var(--t-keys); font-size: 0.9em; background: var(--t-panel); border-radius: var(--t-r-s); padding: 0.05rem 0.3rem; }
-.text { white-space: pre; overflow-x: auto; margin: 0 0 2rem; -webkit-text-size-adjust: none; text-size-adjust: none; }  /* the author's line breaks are the text: never re-wrapped; fitText() scales the face to the screen instead */
+.text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 2rem; -webkit-text-size-adjust: none; text-size-adjust: none; }
+.text.nowrap { white-space: pre; overflow-wrap: normal; }  /* author's lines kept verbatim where they fit; fitText() decides */
+#app.page { max-width: 52rem; }
+.text .ln { min-height: 1.75em; padding-left: 1.1em; text-indent: -1.1em; }  /* wrapped continuation hangs */
+.text.nowrap .ln { padding-left: 0; text-indent: 0; }
+#app.page .text { margin-top: 2.5rem; }
+/* editor: same face and size as the page, so what you see is what lands; on a wide screen lines are
+   never wrapped and a dashed mark shows the phone wrap width (390px phone: 350px of text) */
+textarea.editor { font: 1.2rem/1.75 var(--t-body); padding: 0.8rem; white-space: pre-wrap; }
+.wraphint { color: var(--t-muted); font-size: 0.8rem; margin: 0.4rem 0 0; }
+.savename { margin-top: 1rem; }
+.savename label { display: block; color: var(--t-muted); font-size: 0.85rem; margin-bottom: 0.3rem; }
+@media (min-width: 40rem) {
+  textarea.editor { white-space: pre; overflow-x: auto; background-image: linear-gradient(to bottom, var(--t-line) 50%, transparent 50%); background-size: 1px 12px; background-repeat: repeat-y; background-position: calc(0.8rem + 350px) 0; background-attachment: local; }
+}
+@media (max-width: 39.99rem) { .wraphint { display: none; } }
 .meta, .foot { color: var(--t-muted); font-size: 0.82rem; }
 .foot { margin-top: 2.5rem; }
 .meta { margin: 0 0 1rem; }
@@ -77,7 +92,7 @@ button[aria-pressed='true'] { background: var(--t-panel); border-color: var(--t-
 button:disabled { opacity: 0.5; }
 
 textarea, input { font: 1rem/1.5 var(--t-body); color: var(--t-ink); background: transparent; border: 1px solid var(--t-line); border-radius: var(--t-r-m); width: 100%; padding: 0.7rem 0.8rem; }
-textarea { min-height: 45vh; line-height: 1.7; resize: vertical; white-space: pre; overflow-x: auto; }
+textarea { min-height: 45vh; line-height: 1.7; resize: vertical; white-space: pre-wrap; }
 label { display: block; margin: var(--t-sp-2) 0 0.3rem; color: var(--t-muted); font-size: 0.85rem; font-family: var(--t-ui); }
 textarea:focus, input:focus { outline: 2px solid var(--t-muted); outline-offset: 1px; }
 .notice { background: var(--t-panel); border-radius: var(--t-r-m); padding: 0.7rem 0.9rem; margin: var(--t-sp-2) 0; font-size: 0.9rem; }

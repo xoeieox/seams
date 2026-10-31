@@ -2,7 +2,7 @@
   'use strict';
   const app = document.getElementById('app');
   let state = null;                 // current text + authors
-  let colorOn = true;                 // Colour by author defaults ON (fix wave Leg 2); a persisted per-browser choice below still wins
+  let colorOn = false;                // Colour by author is off until asked for (owner direction 2026-10-31: the text is the page)
   let draft = null;                 // unsaved edit text survives view changes
   let timer = null;
 
@@ -10,7 +10,7 @@
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
   };
-  colorOn = store.get('color') !== '0';   // only an explicit persisted '0' turns colours off; unset defaults ON
+  colorOn = store.get('color') === '1';   // only an explicit tap on Colour by author turns colours on
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const api = async (path, opts) => {
@@ -148,22 +148,6 @@
     }
     return { banner: b, matched, q };
   }
-  // legend strip (board-1d option A), always visible; terms open a popover (option B).
-  function legendStrip() {
-    const strip = el('div', 'legend ui');
-    const term = (node, label, text) => {
-      const b = el('button', 'term'); b.type = 'button';
-      b.append(node, el('span', '', label));
-      b.addEventListener('click', () => showPop(text));
-      return b;
-    };
-    strip.append(
-      term(el('span', 'dot a0'), 'colour = author', 'Colour is identity, not position: each author derives one hue from a hash of who they are, so the same author is the same colour everywhere, forever.'),
-      term(el('span', 'swchecked'), '✓ verified', 'The gateway checked this key’s Ed25519 signature at ingest, over the exact bytes deposited, against the key itself. That is the whole check - no third party, no vouch, no identity claim anywhere.'),
-      term(el('span', 'swclaim'), 'claim', 'A name was typed, or a key was used with no verified signature. It stays a claim, forever, visible next to the checked rows.'),
-    );
-    return strip;
-  }
   let popEl = null;
   function showPop(text) {
     if (!popEl) {
@@ -197,12 +181,20 @@
 
   // Render segments as spans. opts.color: tint by author. opts.only: highlight just this author name.
   function textBlock(segs, authors, opts = {}) {
-    const box = el('p', 'text' + (opts.color ? ' color' : '') + (opts.only ? ' dim' : ''));
+    const box = el('div', 'text' + (opts.color ? ' color' : '') + (opts.only ? ' dim' : ''));
     box.setAttribute('role', 'document');
+    // one block per authored line: when a phone has to wrap a line, the continuation hangs indented,
+    // so a wrap never reads as one of the author's own line breaks
+    let line = el('div', 'ln'); box.append(line);
     for (const [t, a, v] of segs) {
-      const s = el('span', `seg ${colorClass(authors, a)}${opts.only === a ? ' hl' : ''}`, t);
-      s.dataset.who = a; s.dataset.v = v;
-      box.append(s);
+      const parts = String(t).split('\n');
+      parts.forEach((part, i) => {
+        if (i > 0) { line = el('div', 'ln'); box.append(line); }
+        if (!part) return;
+        const s = el('span', `seg ${colorClass(authors, a)}${opts.only === a ? ' hl' : ''}`, part);
+        s.dataset.who = a; s.dataset.v = v;
+        line.append(s);
+      });
     }
     if (opts.color || opts.only) {
       const tip = el('div', 'who ui'); tip.hidden = true;
@@ -217,16 +209,20 @@
     }
     return box;
   }
-  // The author's line breaks are part of the text, so lines are never re-wrapped. Instead the face
-  // shrinks (never grows) until the longest line fits the column, down to 50% of base; below that the
-  // block scrolls sideways rather than break a line. Same lines, same shape, on every screen.
+  // The author's line breaks are part of the text. Where the screen is wide enough a line is never
+  // re-wrapped: the face shrinks a little (to 80% at most) until the longest line fits the column.
+  // On a screen too narrow for that (phones) the lines wrap, at the full reading size - the editor
+  // marks that wrap width so authors can write with it in mind.
+  const FIT_FLOOR = 0.8;
   const fitObs = typeof ResizeObserver === 'function' ? new ResizeObserver((es) => { for (const e of es) fitText(e.target); }) : null;
   function fitText(box) {
-    box.style.fontSize = '';
+    box.style.fontSize = ''; box.classList.add('nowrap');
     const avail = box.clientWidth, need = box.scrollWidth;
     if (!avail || need <= avail) return;
     const base = parseFloat(getComputedStyle(box).fontSize);
-    box.style.fontSize = Math.max(base * 0.5, Math.floor(base * avail / need * 100) / 100 - 0.01) + 'px';
+    const px = Math.floor(base * avail / need * 100) / 100 - 0.01;
+    if (px >= base * FIT_FLOOR) box.style.fontSize = px + 'px';
+    else box.classList.remove('nowrap');
   }
   function withTip(box) { if (fitObs) fitObs.observe(box); else requestAnimationFrame(() => fitText(box));  const w = el('div'); w.append(box); if (box._tip) w.append(box._tip); return w; }
 
@@ -239,94 +235,54 @@
     n.append(mark, home);
     return n;
   };
-  // the writing-as field (board-1c): whatever is typed here is the name of the claim; a typed
-  // name is ALWAYS a claim (badge), and the honest proof path is the launcher, out of band.
-  function writingAs() {
-    const w = el('div', 'writeas ui');
-    const lab = el('label', '', 'Writing as');
-    const i = el('input'); i.maxLength = 40; i.autocomplete = 'nickname'; i.placeholder = 'Any name you like';
-    i.id = 'writeas-name'; i.value = store.get('name') || '';
-    lab.htmlFor = 'writeas-name';
-    const badge = el('span', 'claimtag', 'claim');
-    badge.title = 'Names on this page are claims: a typed name is not checked. Proof comes from the launcher, which mints keys and signs deposits.';
-    i.addEventListener('input', () => store.set('name', i.value));
-    w.append(lab, i, badge);
-    const sub = el('span', 'sub', 'a name here is a claim - the launcher is how you get proof');
-    w.append(sub);
-    w.input = i;
-    return w;
-  }
-  // names sidebar (board-1c): hue-stable dots, badges, counts + the open two-names note.
-  function namesSide(map) {
-    const side = el('aside', 'side');
-    side.append(el('h3', '', 'Names'));
-    const ul = el('ul');
-    for (const a of state.authors) {
-      const li = el('li');
-      const dot = el('span', `dot a${hueSlot(a.name)}`);
-      const name = el('a', `name a${hueSlot(a.name)}`, a.name); name.href = '#/a/' + encodeURIComponent(a.name);
-      const sub = el('span', 'sub', `${a.edits}e · ${a.words}w`);
-      li.append(dot, name, sub);
-      const vb = verifyBadge(a.name, map); if (vb) li.append(vb);
-      ul.append(li);
-    }
-    side.append(ul);
-    const more = el('a', 'more', 'All names →'); more.href = '#/names';
-    side.append(more, el('p', 'note', nameNote(state.authors)));
-    return side;
-  }
   const btn = (label, fn, cls) => { const b = el('button', cls || '', label); b.type = 'button'; b.addEventListener('click', fn); return b; };
   const linkBtn = (label, href) => { const a = el('a', 'btn', label); a.href = href; return a; };
   const foot = () => {
     const f = el('p', 'foot ui');
-    f.append('Anyone may change this; your name stays on your words. ');
     const a = el('a', '', 'About this demo'); a.href = '#/about'; f.append(a);
-    const h = el('a', '', '· ‹ seams home'); h.href = '/'; h.style.marginLeft = '0.4rem';
-    f.append(h);
     return f;
   };
-  const mount = (...nodes) => { app.replaceChildren(...nodes); app.classList.remove('wide'); hidePop(); window.scrollTo(0, 0); };
+  const mount = (...nodes) => { app.replaceChildren(...nodes); app.classList.remove('wide', 'page'); hidePop(); window.scrollTo(0, 0); };
 
   async function refresh() { state = await api('/api/state'); return state; }
 
   // ---------- views ----------
   async function viewMain() {
     const map = await verifMap(); await refresh();
+    // the page is the text (owner direction 2026-10-31): no invite line, no legend, no name field,
+    // no names column - names, colours and lineage are one tap away, never in the way.
+    const top = [];
+    // arrival banner: /demo?landed=<hash> (the launcher's "see it land" ends here)
+    const landed = await landedBannerRecognition();
+    if (landed) top.push(landed.banner);
+    const text = withTip(textBlock(state.segs, state.authors, { color: colorOn }));
     const bar = el('div', 'bar ui');
     const color = btn('Colour by author', () => { colorOn = !colorOn; store.set('color', colorOn ? '1' : '0'); render(); });
     color.setAttribute('aria-pressed', String(colorOn));
-    bar.append(btn('Edit', () => { location.hash = '#/edit'; }, 'primary'), color,
-      linkBtn('Landings', '#/deposits'), linkBtn(`Names (${state.authors.length})`, '#/names'), linkBtn('History', '#/history'), linkBtn('Timeline', '#/timeline'));
-    app.classList.add('wide');
-    const left = el('div');
-    // arrival banner: /demo?landed=<hash> (the launcher's "see it land" ends here; the launcher
-    // wiring is a separate wave - the banner refuses to claim confirmation the export hasn't given)
-    const landed = await landedBannerRecognition();
-    if (landed) left.append(landed.banner);
-    const invite = el('p', 'invite', 'Change something. It\u2019ll stick.');
-    left.append(invite, legendStrip());
-    const wa = writingAs();
-    left.append(wa);
-    left.append(withTip(textBlock(state.segs, state.authors, { color: colorOn })));
+    bar.append(btn('Edit publicly', () => { location.hash = '#/edit'; }, 'primary'), color,
+      linkBtn(`Names (${state.authors.length})`, '#/names'), linkBtn('History', '#/history'), linkBtn('Timeline', '#/timeline'), linkBtn('Landings', '#/deposits'));
     const meta = el('p', 'meta ui', `Version ${state.v} · ${state.kind === 'revert' ? 'restored by admin' : 'last changed by ' + state.name}, ${ago(state.ts)}`);
     const mb = verifyBadge(state.name, map); if (mb) meta.append(' ', mb);
-    left.append(meta, bar, foot());
-    const form = el('div', 'frame'); form.append(left); if (state.authors.length) form.append(namesSide(map));
-    mount(demoHeader(), form);
-    app.classList.add('wide');
+    mount(demoHeader(), ...top, text, bar, meta, foot());
+    app.classList.add('page');
   }
 
   async function viewEdit() {
     if (!state) await refresh();
     const text = draft ? draft.text : state.segs.map((s) => s[0]).join('');
     const baseV = draft ? draft.baseV : state.v;
-    const ta = el('textarea'); ta.setAttribute('wrap', 'off'); ta.value = text; ta.setAttribute('aria-label', 'Text');
-    ta.addEventListener('input', () => { draft = { text: ta.value, baseV }; });
+    const ta = el('textarea', 'editor'); ta.value = text; ta.setAttribute('aria-label', 'Text');
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 4) + 'px'; };
+    ta.addEventListener('input', () => { draft = { text: ta.value, baseV }; grow(); });
+    requestAnimationFrame(grow);
+    // the name is asked for only when saving: it signs nothing, it is a claim on the words saved
     const name = el('input'); name.value = store.get('name') || ''; name.maxLength = 40; name.autocomplete = 'nickname'; name.placeholder = 'Any name you like'; name.id = 'nm';
-    const lab = el('label', 'ui', 'Your name — typed, not verified. Anyone can use any name.'); lab.htmlFor = 'nm';
+    const lab = el('label', 'ui', 'Save under the name - a typed name, so it is a claim, not a check.'); lab.htmlFor = 'nm';
+    const who = el('div', 'savename ui'); who.append(lab, name); who.hidden = true;
     const msg = el('div'); const save = btn('Save', async () => {
       msg.replaceChildren();
-      if (!name.value.trim()) { msg.append(el('p', 'notice err ui', 'Please enter a name to save.')); name.focus(); return; }
+      if (who.hidden) { who.hidden = false; save.textContent = 'Save publicly'; name.focus(); if (name.value.trim()) name.select(); return; }
+      if (!name.value.trim()) { msg.append(el('p', 'notice err ui', 'A name, any name, goes with the words you save.')); name.focus(); return; }
       save.disabled = true;
       try {
         store.set('name', name.value.trim());
@@ -349,7 +305,9 @@
     }, 'primary');
     const row = el('div', 'bar ui'); row.style.marginTop = '1rem';
     row.append(save, btn('Cancel', () => { draft = null; location.hash = '#/'; }));
-    mount(nav('#/', '← Back'), ta, lab, name, msg, row);
+    const hint = el('p', 'wraphint ui', 'Your line breaks are kept. Lines that run past the dashed mark wrap on phones.');
+    mount(nav('#/', '← Back'), ta, hint, who, msg, row);
+    app.classList.add('page');
     ta.focus();
   }
 
