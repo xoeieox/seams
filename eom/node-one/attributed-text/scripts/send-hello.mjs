@@ -3,7 +3,7 @@
 // Zero dependencies, Node 18+. Local/loopback only - exposure is a separate ruling.
 //
 // Usage:
-//   node scripts/send-hello.mjs [--url http://127.0.0.1:8080] [--key key:hello-world] [--text "..."] [--replay] [--no-announce]
+//   node scripts/send-hello.mjs [--url http://127.0.0.1:8080] [--key <key-file>] [--text "..."] [--replay] [--no-announce]
 //   node scripts/send-hello.mjs --url <base> --key <key-file> [--text "..."]        SIGNED mode (KEYS pass 2026-10-28)
 //   node scripts/send-hello.mjs --genkey <path>                                     mint a fresh ed25519 key file (0600), print the public half, exit
 //
@@ -16,8 +16,8 @@
 // file), the script reads that 0600 keypair file (the launcher or --genkey wrote it), takes the
 // node_key from the embedded PUBLIC half (key:ed25519:<base64>) and signs every outgoing body -
 // announce and emit alike - with the private half over the canonical body minus sig (REQ-SIGN-1,
-// pinned in eom/endpoint-surface/requirements.yaml). A plain key name keeps the old name-only
-// claim behavior, unchanged. The private key is never printed.
+// pinned in eom/endpoint-surface/requirements.yaml). A plain key name no longer deposits:
+// the gate refuses unsigned emits (signature_required, REQ-SIGN-8). The private key is never printed.
 import fs from 'node:fs';
 import path from 'node:path';
 import { WIRE_VERSION } from '../lib.mjs';
@@ -48,11 +48,13 @@ if (flag('genkey')) {
   process.exit(0);
 }
 
-const keyArg = arg('key', 'key:hello-world') || 'key:hello-world';
+const keyArg = arg('key', '') || '';
 // Signed mode iff --key resolves like a key file: a path, a .key name, or an existing file.
 const keyPair = (keyArg.includes('/') || keyArg.endsWith('.key') || fs.existsSync(keyArg))
   ? readKeyPairFile(keyArg) || die(`--key ${JSON.stringify(keyArg)} looks like a key file but is not a readable one (mint: node scripts/send-hello.mjs --genkey <path>)`)
   : null;
+// Keys-only gate (REQ-SIGN-8, 2026-10-31): a deposit comes from a key. Without a key file there is nothing to send.
+if (!flag('selftest') && !keyPair) die('a deposit needs a key: pass --key <key-file> (mint one: node scripts/send-hello.mjs --genkey ./hello.key). The gateway refuses unsigned deposits with signature_required.');
 const nodeKey = keyPair ? keyPair.nodeKey : keyArg;
 // Sign the canonical bytes (body minus sig), then attach sig - the body sent IS the body signed.
 const sign = (body) => { if (!keyPair) return body; const b = { ...body }; b.sig = signBody(keyPair.privB64, b); return b; };
@@ -133,7 +135,18 @@ if (flag('selftest')) {
   };
   const stop = (t) => { try { t.child.kill('SIGKILL'); } catch { /* gone */ } };
   const F = async (b, p, opts) => fetch(b + p, opts);
-  const P = (b, p, o) => F(b, p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(o) });
+  // keys-only gate (REQ-SIGN-8): every selftest deposit is signed. A legacy 'key:<ref>' stands for "the key called <ref>":
+  // each ref gets one throwaway keypair (same ref -> same key, different refs -> different keys), and P signs with it.
+  const refPairs = new Map();
+  const P = (b, p, o) => {
+    let body = o;
+    if (p === '/api/ingest' && o && typeof o.node_key === 'string' && !o.sig && !o.node_key.startsWith('key:ed25519:')) {
+      if (!refPairs.has(o.node_key)) refPairs.set(o.node_key, K.generateKeyPair());
+      const pair = refPairs.get(o.node_key);
+      body = { ...o, node_key: pair.nodeKey }; body.sig = K.signBody(pair.privB64, body);
+    }
+    return F(b, p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  };
   const stamp = Math.random().toString(16).slice(2, 10);
   let nChecks = 0;
   const check = async (name, fn) => { try { await fn(); nChecks++; console.log(`selftest: PASS ${name}`); } catch (e) { die(`${name}: ${e && e.message ? e.message : e}`); } };

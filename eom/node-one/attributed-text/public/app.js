@@ -217,7 +217,18 @@
     }
     return box;
   }
-  function withTip(box) { const w = el('div'); w.append(box); if (box._tip) w.append(box._tip); return w; }
+  // The author's line breaks are part of the text, so lines are never re-wrapped. Instead the face
+  // shrinks (never grows) until the longest line fits the column, down to 50% of base; below that the
+  // block scrolls sideways rather than break a line. Same lines, same shape, on every screen.
+  const fitObs = typeof ResizeObserver === 'function' ? new ResizeObserver((es) => { for (const e of es) fitText(e.target); }) : null;
+  function fitText(box) {
+    box.style.fontSize = '';
+    const avail = box.clientWidth, need = box.scrollWidth;
+    if (!avail || need <= avail) return;
+    const base = parseFloat(getComputedStyle(box).fontSize);
+    box.style.fontSize = Math.max(base * 0.5, Math.floor(base * avail / need * 100) / 100 - 0.01) + 'px';
+  }
+  function withTip(box) { if (fitObs) fitObs.observe(box); else requestAnimationFrame(() => fitText(box));  const w = el('div'); w.append(box); if (box._tip) w.append(box._tip); return w; }
 
   const nav = (href, label) => { const a = el('a', 'back ui', label); a.href = href; return a; };
   // demo header (board-1c): wordmark + ‹ seams home, always available on the main view
@@ -309,7 +320,7 @@
     if (!state) await refresh();
     const text = draft ? draft.text : state.segs.map((s) => s[0]).join('');
     const baseV = draft ? draft.baseV : state.v;
-    const ta = el('textarea'); ta.value = text; ta.setAttribute('aria-label', 'Text');
+    const ta = el('textarea'); ta.setAttribute('wrap', 'off'); ta.value = text; ta.setAttribute('aria-label', 'Text');
     ta.addEventListener('input', () => { draft = { text: ta.value, baseV }; });
     const name = el('input'); name.value = store.get('name') || ''; name.maxLength = 40; name.autocomplete = 'nickname'; name.placeholder = 'Any name you like'; name.id = 'nm';
     const lab = el('label', 'ui', 'Your name — typed, not verified. Anyone can use any name.'); lab.htmlFor = 'nm';

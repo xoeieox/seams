@@ -343,8 +343,11 @@ test('e2e: launcher proxy drives eom/node-one - hello, announce, emit, replay, r
     assert.equal(rail.gateOk, true); assert.equal(rail.integrity, 'ok');
     // rails confirmed -> announce the node key (kind stays node-key at the gate)
     assert.equal(canEmit({ rail, quarantined: false }).allow, true);
-    const KEY = 'key:launcher.test.node';
-    const ann = await jfetch(base + '/api/ingest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'emit', kind: 'node-key', node_key: KEY, provenance: { attributed_to: { name: 'Launcher Test' } } }) });
+    // keys-only gate (2026-10-31): the launcher mints and signs; it is the only signer
+    const KEY = (await jfetch(base + '/agent/keys/mint', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).body.node_key;
+    const unsignedTry = await jfetch(base + '/api/ingest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'emit', kind: 'text', node_key: 'key:launcher.test.node', text: 'no key behind me' }) });
+    assert.equal(unsignedTry.status, 400); assert.equal(unsignedTry.body.error, 'signature_required', 'an unsigned deposit is refused verbatim through the proxy');
+    const ann = await jfetch(base + '/agent/emit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: { op: 'emit', kind: 'node-key', node_key: KEY, provenance: { attributed_to: { name: 'Launcher Test' } } } }) });
     assert.equal(ann.body.status, 'deposited'); assert.equal(ann.body.kind, 'node-key');
     // registration: the server's own registry, via export (this is what 'verified' means here)
     const x1 = await jfetch(base + '/api/export');
@@ -354,23 +357,23 @@ test('e2e: launcher proxy drives eom/node-one - hello, announce, emit, replay, r
     assert.equal(xd, (await jfetch(base + '/api/export')).raw, 'export bytes pass through untouched');
     // emit one deposit: gate maps text -> session-log; opaque hashes arrive as received
     const body = { op: 'emit', kind: 'text', node_key: KEY, text: 'hello from the launcher skeleton', provenance: { origin: 'authored' } };
-    const e1 = await jfetch(base + '/api/ingest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const e1 = await jfetch(base + '/agent/emit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: body }) });
     assert.equal(e1.body.status, 'deposited'); assert.equal(e1.body.kind, 'session-log', 'the closed gate did the mapping, not the launcher');
     assert.match(e1.body.payload_hash, /^sha256:[0-9a-f]{64}$/); assert.match(e1.body.content_hash, /^sha256:[0-9a-f]{64}$/);
     const nAfter1 = (await jfetch(base + '/api/export')).body.entries.length;
     // replay: duplicate acked, receipt identical, log does not grow
-    const e2 = await jfetch(base + '/api/ingest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const e2 = await jfetch(base + '/agent/emit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: body }) });
     const proof = replayProof(e1.body, e2.body, nAfter1, (await jfetch(base + '/api/export')).body.entries.length);
     assert.deepEqual(proof, { duplicate: true, identical: true, logUnchanged: true });
     // contract refusals come back with the server's own name; consent_gate_unbuilt is a 501
-    const forked = await jfetch(base + '/api/ingest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'emit', kind: 'text', node_key: KEY, text: 'fork me', derivation: 'fork', provenance: { origin: 'authored' } }) });
+    const forked = await jfetch(base + '/agent/emit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: { op: 'emit', kind: 'text', node_key: KEY, text: 'fork me', derivation: 'fork', provenance: { origin: 'authored' } } }) });
     assert.equal(forked.status, 501); assert.equal(forked.body.error, 'consent_gate_unbuilt');
     assert.match(forked.body.wire, /0\.3-draft/, 'even the refusal echoes the wire (REQ-EMIT-9)');
-    const badop = await jfetch(base + '/api/ingest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'dance', kind: 'text', node_key: KEY, text: 'x' }) });
+    const badop = await jfetch(base + '/agent/emit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: { op: 'dance', kind: 'text', node_key: KEY, text: 'x' } }) });
     assert.equal(badop.body.error, 'unknown_op'); assert.equal(badop.status, 400);
-    const kindless = await jfetch(base + '/api/ingest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'emit', kind: 'whisper', node_key: KEY, text: 'x' }) });
+    const kindless = await jfetch(base + '/agent/emit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: { op: 'emit', kind: 'whisper', node_key: KEY, text: 'x' } }) });
     assert.equal(kindless.body.error, 'unknown_kind', 'closed set refuses, nothing defaulted');
-    const long = await jfetch(base + '/api/ingest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'emit', kind: 'text', node_key: KEY, text: 'a'.repeat(8001), provenance: { origin: 'authored' } }) });
+    const long = await jfetch(base + '/agent/emit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: { op: 'emit', kind: 'text', node_key: KEY, text: 'a'.repeat(8001), provenance: { origin: 'authored' } } }) });
     assert.equal(long.status, 413); assert.equal(long.body.error, 'too_long');
   } finally {
     assert.ok(await killed(one.proc), 'node-one killed and verified gone (ps)');

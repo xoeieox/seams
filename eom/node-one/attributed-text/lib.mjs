@@ -306,9 +306,14 @@ export class Store {
     // `sig` is verified at the GATE, before anything is stored. The signature must verify under
     // the key EMBEDDED IN node_key itself, over the canonical body minus sig. A present-but-bad
     // sig is a gate refusal (bad_signature) - nothing deposits, nothing quarantines: quarantine
-    // is for a corrupted log, not for someone else's bad signature. Absence of sig stays legal:
-    // that deposit is a name-only claim and export says so (creator_verified false).
+    // is for a corrupted log, not for someone else's bad signature.
+    // KEYS-ONLY GATE (owner ruling 2026-10-31, supersedes "absence of sig stays legal" of 2026-10-28): a
+    // deposit comes from a key and carries its signature; an unsigned body, or a legacy key:<ref> that can
+    // never sign, is refused signature_required and nothing is deposited. Typed names still edit the PAGE
+    // (Store.edit - the open demo text, not a deposit); that door is untouched. A valid signature from a key
+    // that has not announced is still creator_verified false until it registers (REQ-SIGN-4 (b) stands).
     const hasSig = body.sig !== undefined && body.sig !== null;
+    if (!hasSig) throw new StoreError('signature_required', 'a deposit comes from a key: sign the body (sig) with a key:ed25519:<base64> node_key. Nothing was deposited. (Typed names change the page at /demo; they are not deposits.)');
     let keyVerified = false;
     if (hasSig) {
       if (!NODE_KEY_ED25519_RE.test(nodeKey)) throw new StoreError('bad_signature', 'a signed emit needs a key:ed25519:<base64> node_key - there is no key to check that signature against. Nothing was deposited.');

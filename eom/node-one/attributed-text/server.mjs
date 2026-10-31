@@ -93,7 +93,7 @@ const STATUS = {
   conflict: 409, too_big: 413, bad_json: 400,
   // ingest-gate codes (net-new in this build leg):
   unknown_op: 400, bad_node_key: 400, unknown_kind: 400, bad_request: 400, bad_content: 400,
-  bad_origin: 400, already_deposited: 409, parents_on_original: 400, bad_signature: 400,
+  bad_origin: 400, already_deposited: 409, parents_on_original: 400, bad_signature: 400, signature_required: 400,
   consent_gate_unbuilt: 501, log_integrity: 503,
 };
 

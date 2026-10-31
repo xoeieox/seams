@@ -3,7 +3,7 @@
 // It boots the REAL one-command path (launch.mjs: node-one + launcher, loopback only, ephemeral ports,
 // throwaway data dirs) and drives the whole loop through the launcher's own HTTP surface:
 //   mint key -> register -> hello (rails) -> sign + emit attributed text -> receipt -> replay dedupe ->
-//   keyless claim beside it -> a bad signature refused -> the node's export carries re-checkable bytes ->
+//   keyless deposit refused (keys-only gate) -> a bad signature refused -> the node's export carries re-checkable bytes ->
 //   the timeline river, fed the node's own /api/versions + /api/export, shows the deposits as nodes.
 // What is asserted is STATE (HTTP bodies, files on disk, the pure river model loaded from the node's
 // served app.js). It does NOT drive a browser: there is no DOM assertion here, and no screenshot. The
@@ -33,7 +33,7 @@ async function freePorts(n) {
 const portTaken = (port) => new Promise((r) => { const c = net.connect(port, '127.0.0.1'); c.once('connect', () => { c.destroy(); r(true); }); c.once('error', () => r(false)); });
 async function waitUp(get, ms = 15000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { return await get(); } catch { await new Promise((r) => setTimeout(r, 150)); } } throw new Error('never came up'); }
 
-test('E2E loop: launch -> mint -> register -> hello -> signed emit -> receipt -> river shows the deposit; claims stay claims; bad sig deposits nothing; ctrl-c reaps', async () => {
+test('E2E loop: launch -> mint -> register -> hello -> signed emit -> receipt -> river shows the deposit; keyless refused; bad sig deposits nothing; ctrl-c reaps', async () => {
   const [pL, pN] = await freePorts(2);
   const ops = tmp('seams-e2e-ops-');
   let out = '';
@@ -76,12 +76,12 @@ test('E2E loop: launch -> mint -> register -> hello -> signed emit -> receipt ->
     const again = await jfetch(L + '/agent/emit', POSTJ({ body: { op: 'emit', kind: 'text', text, provenance: { origin: 'authored' } } }));
     assert.equal(again.body.duplicate, true, 'replay: same bytes, same signature, same receipt'); assert.equal(again.body.receipt, em.body.receipt);
 
-    // 5. a keyless visitor beside it: accepted as a claim, labelled false
+    // 5. keys-only gate (owner ruling 2026-10-31): a keyless deposit is refused; typed names edit the PAGE instead (step 7)
     const claim = await jfetch(N + '/api/ingest', POSTJ({ op: 'emit', node_key: 'key:visitor', kind: 'text', text: 'an unsigned name, as typed', provenance: { origin: 'authored' } }));
-    assert.equal(claim.status, 200); assert.equal(claim.body.creator_verified, false);
+    assert.equal(claim.status, 400); assert.equal(claim.body.error, 'signature_required');
 
     // 6. a forged signature is refused at the gate and deposits nothing
-    const before = (await jfetch(N + '/api/export')).body.entries.length;
+    const before = (await jfetch(N + '/api/export')).body.entries.length; // the refused keyless deposit above added nothing
     const forged = K.signBody(JSON.parse(fs.readFileSync(keyFile, 'utf8')).priv_b64, { x: 'something else entirely' });
     const bad = await jfetch(N + '/api/ingest', POSTJ({ op: 'emit', node_key: nk, kind: 'text', text: 'forged', sig: forged }));
     assert.equal(bad.status, 400); assert.equal(bad.body.error, 'bad_signature');
@@ -114,13 +114,13 @@ test('E2E loop: launch -> mint -> register -> hello -> signed emit -> receipt ->
     const verif = new Map([[nk, { verified: true }]]);
     const m = JSON.parse(JSON.stringify(riverModel(versions, exp.entries, verif)));
     const dep = m.nodes.filter((n) => n.kind === 'deposit');
-    assert.equal(dep.length, 2, 'the signed text and the keyless claim are deposits on the river (an announce is registry, not a log entry)');
+    assert.equal(dep.length, 1, 'only the signed text is a deposit on the river (an announce is registry; the keyless try was refused)');
     const signed = dep.find((n) => n.lane === nk && !n.href.includes('undefined') && n.verified);
     assert.ok(signed, 'the launcher-signed deposit is a SOLID node'); assert.equal(signed.href, '#/d/' + encodeURIComponent(nk));
-    assert.equal(dep.find((n) => n.lane === 'key:visitor').verified, false, 'the keyless visitor stays a claim (dashed)');
+    assert.equal(m.nodes.find((n) => n.lane === 'Visitor').verified, false, 'the typed-name page edit stays a claim (dashed)');
     assert.deepEqual(m.nodes.filter((n) => n.kind !== 'deposit').map((n) => [n.kind, n.lane]), [['seed', 'Erah'], ['edit', 'Visitor']], 'page versions are there too');
     assert.deepEqual(m.refused, []); assert.ok(m.nodes.every((n, i, a) => i === 0 || a[i - 1].x <= n.x));
-    assert.ok(m.lanes.includes(nk) && m.lanes.includes('Visitor') && m.lanes.includes('key:visitor'));
+    assert.ok(m.lanes.includes(nk) && m.lanes.includes('Visitor') && !m.lanes.includes('key:visitor'));
 
     // 11. ctrl-c reaps both servers
     proc.kill('SIGINT');

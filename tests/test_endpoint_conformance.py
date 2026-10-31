@@ -117,6 +117,93 @@ def _http(method, base, path, body=None, headers=None, timeout=15):
         return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read()
 
 
+# ---------------------------------------------------------------------------
+# KEYS-ONLY GATE (owner ruling 2026-10-31): every deposit must be signed. The suite keeps stdlib-only by carrying a
+# tiny RFC 8032 Ed25519 signer (hashlib only), so ordinary probes sign at POST time with fixed per-label test keys.
+# A probe that WANTS to be unsigned or to carry another key's bytes simply uses a node_key that is not one of these.
+# ---------------------------------------------------------------------------
+import hashlib as _hl
+
+_P = 2 ** 255 - 19
+_L = 2 ** 252 + 27742317777372353535851937790883648493
+_D = -121665 * pow(121666, _P - 2, _P) % _P
+_I = pow(2, (_P - 1) // 4, _P)
+
+
+def _recover_x(y, sign):
+    x2 = (y * y - 1) * pow(_D * y * y + 1, _P - 2, _P) % _P
+    x = pow(x2, (_P + 3) // 8, _P)
+    if (x * x - x2) % _P:
+        x = x * _I % _P
+    return _P - x if x & 1 != sign else x
+
+
+_BY = 4 * pow(5, _P - 2, _P) % _P
+_B = (_recover_x(_BY, 0), _BY, 1, _recover_x(_BY, 0) * _BY % _P)
+
+
+def _add(a, b):
+    A = (a[1] - a[0]) * (b[1] - b[0]) % _P
+    Bv = (a[1] + a[0]) * (b[1] + b[0]) % _P
+    C = 2 * a[3] * b[3] * _D % _P
+    Dv = 2 * a[2] * b[2] % _P
+    E, F, G, H = Bv - A, Dv - C, Dv + C, Bv + A
+    return (E * F % _P, G * H % _P, F * G % _P, E * H % _P)
+
+
+def _mul(s, pt):
+    q = (0, 1, 1, 0)
+    while s:
+        if s & 1:
+            q = _add(q, pt)
+        pt = _add(pt, pt)
+        s >>= 1
+    return q
+
+
+def _enc(pt):
+    zi = pow(pt[2], _P - 2, _P)
+    x, y = pt[0] * zi % _P, pt[1] * zi % _P
+    return (y | ((x & 1) << 255)).to_bytes(32, "little")
+
+
+def _h(m):
+    return int.from_bytes(_hl.sha512(m).digest(), "little")
+
+
+class PyPair:
+    def __init__(self, label):
+        self.seed = _hl.sha256(("seams-conformance-test-key:" + label).encode()).digest()
+        d = _hl.sha512(self.seed).digest()
+        self._a = (int.from_bytes(d[:32], "little") & ((1 << 254) - 8)) | (1 << 254)
+        self._prefix = d[32:]
+        self.pub = _enc(_mul(self._a, _B))
+        self.nodeKey = "key:ed25519:" + base64.b64encode(self.pub).decode()
+
+    def sign_bytes(self, msg):
+        r = _h(self._prefix + msg) % _L
+        R = _enc(_mul(r, _B))
+        k = _h(R + self.pub + msg) % _L
+        return R + ((r + k * self._a) % _L).to_bytes(32, "little")
+
+    def sign_body(self, body):
+        rest = {k: v for k, v in body.items() if k != "sig"}
+        canon = json.dumps(rest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        return base64.b64encode(self.sign_bytes(canon)).decode()
+
+
+PY_A, PY_B, PY_EXPORT, PY_REG = PyPair("probe-a"), PyPair("probe-b"), PyPair("probe-export"), PyPair("probe-reg")
+SIGNERS = {p.nodeKey: p for p in (PY_A, PY_B, PY_EXPORT, PY_REG)}
+LEGACY_REFS = {"key:probe-a": PY_A, "key:probe-b": PY_B, "key:probe-export": PY_EXPORT}
+
+
+def _autosign(obj):
+    if isinstance(obj, dict) and obj.get("op") == "emit" and "sig" not in obj and obj.get("node_key") in SIGNERS:
+        obj = dict(obj)
+        obj["sig"] = SIGNERS[obj["node_key"]].sign_body(obj)
+    return obj
+
+
 def _parse(raw):
     return raw if isinstance(raw, dict) else json.loads(raw)
 
@@ -127,14 +214,18 @@ def jget(base, path, headers=None):
 
 
 def jpost(base, path, obj, headers=None):
+    if path == "/api/ingest":
+        obj = _autosign(obj)
     st, hd, raw = _http("POST", base, path, body=json.dumps(obj).encode("utf-8"), headers=headers)
     return st, hd, _parse(raw)
 
 
 def emit_payload(**over):
-    body = {"op": "emit", "kind": "session-log", "node_key": "key:probe-a",
+    body = {"op": "emit", "kind": "session-log", "node_key": PY_A.nodeKey,
             "text": "a sentence nobody else will emit " + uuid.uuid4().hex[:10]}
     body.update(over)
+    if body.get("node_key") in LEGACY_REFS:          # the old probe labels now mean "this test key"
+        body["node_key"] = LEGACY_REFS[body["node_key"]].nodeKey
     return body
 
 
@@ -299,12 +390,12 @@ def test_requirements_tables_intact():
     assert SPEC_REQ_IDS == {
         f"REQ-HELLO-{i}" for i in range(1, 5)
     } | {f"REQ-EMIT-{i}" for i in range(1, 10)} | {f"REQ-EXPORT-{i}" for i in range(1, 6)} \
-        | {f"REQ-SIGN-{i}" for i in range(1, 8)} | {f"REQ-DEP-{i}" for i in range(1, 4)}, SPEC_REQ_IDS   # KEYS pass 2026-10-28: signing + deposits-view rules enter the pinned table; fix wave 2026-10-28 (C2 close): REQ-SIGN-7 reader-side export bytes
+        | {f"REQ-SIGN-{i}" for i in range(1, 9)} | {f"REQ-DEP-{i}" for i in range(1, 4)}, SPEC_REQ_IDS   # KEYS pass 2026-10-28: signing + deposits-view rules enter the pinned table; fix wave 2026-10-28 (C2 close): REQ-SIGN-7 reader-side export bytes
     assert SPEC_REFUSALS == {
         "unknown_kind": 400, "unknown_op": 400, "bad_node_key": 400,
         "consent_gate_unbuilt": 501, "parents_on_original": 400, "bad_origin": 400,
         "already_deposited": 409, "empty": 400, "too_long": 413, "too_big": 413,
-        "bad_content": 400, "bad_signature": 400,                      # REQ-SIGN-3: refused AT THE GATE
+        "bad_content": 400, "bad_signature": 400, "signature_required": 400,                      # REQ-SIGN-3: refused AT THE GATE
     }, SPEC_REFUSALS
     assert ACCEPT_KINDS == ["node-key", "session-log"]
     assert (MAP_TEXT, MAP_PAGE) == ("session-log", "session-log")
@@ -377,7 +468,7 @@ def test_hello_says_QUARANTINED_before_a_peer_emits_into_a_tampered_log():
 def test_accept_side_closed_set_and_ruling_mapping():
     t = shared_server()
     st, _, ann = jpost(t.base, "/api/ingest", {
-        "op": "emit", "kind": "node-key", "node_key": "key:probe-accept",
+        "op": "emit", "kind": "node-key", "node_key": PY_A.nodeKey,
         "provenance": {"attributed_to": {"name": "Accept Probe"}}})
     assert st == 200 and ann["status"] == "deposited" and ann["kind"] == "node-key"
     for kind in ("text", "page"):
@@ -423,6 +514,8 @@ def test_emit_refusal_table_every_named_refusal_actually_fires():
             payload = {**payload, "op": "record"}
         elif code == "bad_node_key":
             payload["node_key"] = "key:!!"
+        elif code == "signature_required":          # keys-only gate (2026-10-31): a typed-ref deposit with no key behind it
+            payload["node_key"] = "key:typed-ref-no-key"
         elif code == "bad_signature":               # KEYS pass (REQ-SIGN-3): present-but-garbage sig, refused AT THE GATE
             payload["node_key"] = "key:ed25519:" + "A" * 43 + "="
             payload["sig"] = "not-base64!!"
@@ -514,21 +607,21 @@ def test_node_key_well_formed_required_and_the_registry_holds_no_ips():
             st, _, body = jpost(t.base, "/api/ingest", emit_payload(node_key=bad, text=uniq()))
             assert st == 400 and body["error"] == "bad_node_key", (bad, body)
         st, _, ann = jpost(t.base, "/api/ingest", {
-            "op": "emit", "kind": "node-key", "node_key": "key:probe-reg",
+            "op": "emit", "kind": "node-key", "node_key": PY_REG.nodeKey,
             "provenance": {"attributed_to": {"name": "Reg Probe"}}})
         assert st == 200 and ann["status"] == "deposited"
         _, _, stt = jget(t.base, "/api/state")
         _, _, x = jget(t.base, "/api/export")
-        reg = [n for n in x["nodes"] if n["node_key"] == "key:probe-reg"]
+        reg = [n for n in x["nodes"] if n["node_key"] == PY_REG.nodeKey]
         assert reg, "announce must register the key"
         assert set(reg[0]) == {"node_key", "who", "first_seen", "seen", "verified", "node_key_fingerprint"}, reg[0]
-        assert reg[0]["verified"] is False, "a ref-key announce registers as a claim; verified comes only from a verified Ed25519 sig (REQ-SIGN-4)"
-        assert reg[0]["node_key_fingerprint"] is None, "REQ-SIGN-5: fingerprint is null for non-ed25519 keys"
+        assert reg[0]["verified"] is True, "keys-only gate: the announce is self-signed, so the registry entry is verified by the gate-checked signature (REQ-SIGN-4)"
+        assert reg[0]["node_key_fingerprint"] == PY_REG.nodeKey[len("key:ed25519:"):][:8], "REQ-SIGN-5: first 8 base64 chars of the public half"
         assert reg[0]["who"] == "Reg Probe"
         assert not IPV4_RE.search(json.dumps(reg)), "REQ-EMIT-4: the registry stores no IPs, ever"
         assert not IPV4_RE.search(json.dumps(stt)), "REQ-EMIT-4: the public state exposes no IPs"
         disk = t.file("nodes.jsonl").read_text()
-        assert "key:probe-reg" in disk and not IPV4_RE.search(disk), "REQ-EMIT-4: on-disk registry, no IPs"
+        assert PY_REG.nodeKey in disk and not IPV4_RE.search(disk), "REQ-EMIT-4: on-disk registry, no IPs"
     finally:
         t.stop()
 
@@ -559,7 +652,7 @@ def test_identity_squatting_refused_original_attribution_holds():
         assert st == 409 and body["error"] == "already_deposited"
         _, _, x = jget(t.base, "/api/export")
         entry = [e for e in x["entries"] if e.get("text") == text][-1]
-        assert entry["creator_ref"] == "key:probe-a", "squatting never re-attributes the work"
+        assert entry["creator_ref"] == PY_A.nodeKey, "squatting never re-attributes the work"
     finally:
         t.stop()
 
@@ -606,7 +699,7 @@ def populated_export():
     (so a version chain exists) + a node-key emit; returns (target, export, headers, raw)."""
     t = TargetNode().start()
     st, _, ann = jpost(t.base, "/api/ingest", {
-        "op": "emit", "kind": "node-key", "node_key": "key:probe-export",
+        "op": "emit", "kind": "node-key", "node_key": PY_EXPORT.nodeKey,
         "provenance": {"attributed_to": {"name": "Export Probe"}}})
     assert st == 200 and ann["status"] == "deposited"
     st, _, r = jpost(t.base, "/api/ingest", emit_payload(node_key="key:probe-export", kind="text",
@@ -722,12 +815,13 @@ def test_export_honesty_labels_and_public_by_ruling():
         st, _, raw_bogus = _http("GET", t.base, "/api/export", headers={"authorization": "Bearer not-a-token"})
         assert raw_bogus == raw_plain, "export consults no token - the only refusal that stands is log_integrity"
         for e in x["entries"]:
-            assert e["creator_verified"] is False, "REQ-EXPORT-5 + REQ-SIGN-4: every entry here is an unsigned or ref-keyed claim - the badge is machine-made at the gate, never from a typed name"
+            signed_by_registered_key = e["creator_ref"] == PY_EXPORT.nodeKey and e["provenance"].get("entry_kind") == "ingest"
+            assert e["creator_verified"] is signed_by_registered_key, "REQ-EXPORT-5 + REQ-SIGN-4: the badge is machine-made at the gate - true only for a signed deposit from a registered key, never from a typed name"
             for f in ("content_hash", "deposit_hash"):
                 assert HASH_RE.match(e[f]), (f, e[f])
         for n in x["nodes"]:
             assert set(n) == {"node_key", "who", "first_seen", "seen", "verified", "node_key_fingerprint"} and not IPV4_RE.search(json.dumps(n))
-            assert n["verified"] is False, "ref keys register as claims; verified=true only ever comes from a verified Ed25519 signature (REQ-SIGN-4)"
+            assert n["verified"] is True, "keys-only gate: every registered node announced with a checked self-signature (REQ-SIGN-4)"
     finally:
         t.stop()
 
@@ -1033,9 +1127,9 @@ def test_signed_emit_verifies_at_the_gate_and_the_badge_is_machine_made():
         _, _, x = jget(t.base, "/api/export")
         assert x["integrity"]["ok"] is True, "a foreign bad signature never quarantines the log"
         assert len(t.log_lines()) == n0 + 2, "two signed claims appended; the announce REGISTERS (nodes.jsonl), refusals store nothing"
-        # (5) unsigned re-announce of a verified key never un-verifies it (verified is monotone)
+        # (5) keys-only gate (2026-10-31): an unsigned re-announce is REFUSED, so it can never un-verify a key (monotone)
         st, _, r = jpost(t.base, "/api/ingest", announce_body(pair["nodeKey"], "Signed Probe again"))
-        assert st == 200 and r["status"] == "deposited"
+        assert st == 400 and r["error"] == "signature_required" and r.get("wire") == WIRE, (st, r)
         _, _, x = jget(t.base, "/api/export")
         reg = [n for n in x["nodes"] if n["node_key"] == pair["nodeKey"]]
         assert reg and reg[0]["verified"] is True, "REQ-SIGN-4: verified is monotone in the registry"
@@ -1181,3 +1275,26 @@ def test_conformance_matrix_exercises_every_requirement_and_policy():
     assert not missing, f"requirements/policy with NO conformance assertion: {sorted(missing)}"
     for key, fns in sorted(MATRIX.items()):
         assert fns, f"{key} tagged but no test registered"
+
+
+@req("REQ-SIGN-8")
+def test_keys_only_gate_unsigned_deposits_and_legacy_refs_are_refused_nothing_is_stored():
+    t = TargetNode().start()
+    try:
+        n0 = len(t.log_lines())
+        for body in (
+            {"op": "emit", "kind": "session-log", "node_key": "key:typed-name-only", "text": uniq("unsigned-ref")},
+            {"op": "emit", "kind": "session-log", "node_key": PY_A.nodeKey, "text": uniq("unsigned-key"), "sig": None},
+            {"op": "emit", "kind": "node-key", "node_key": "key:legacy-ref", "provenance": {}},
+        ):
+            st, _, r = _http("POST", t.base, "/api/ingest", body=json.dumps(body).encode("utf-8"))
+            r = _parse(r)
+            assert st == 400 and r["error"] == "signature_required" and r.get("wire") == WIRE, (st, r)
+        assert len(t.log_lines()) == n0, "refusals store nothing"
+        # a signed deposit still lands (as a claim until the key announces); the open demo PAGE is a different door
+        st, _, r = jpost(t.base, "/api/ingest", emit_payload(text=uniq("signed")))
+        assert st == 200 and r["status"] == "deposited" and r["creator_verified"] is False
+        st, _, r = jpost(t.base, "/api/edit", {"name": "Any Visitor", "text": "typed names still edit the page " + uuid.uuid4().hex[:6], "base_v": 1})
+        assert st == 200, (st, r)
+    finally:
+        t.stop()

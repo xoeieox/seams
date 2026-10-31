@@ -104,6 +104,7 @@ join_gate:
     - unknown kind (unknown_kind, 400) - including transport-flavored kinds and text-with-header shapes
     - op other than emit (unknown_op, 400)
     - malformed node_key (bad_node_key, 400)
+    - unsigned deposit, sig null, or a legacy key:<ref> that can never sign (signature_required, 400) - keys-only gate (REQ-SIGN-8); nothing deposits, nothing registers, no rate budget is burned
     - present-but-invalid signature, signature on a non-ed25519 node_key, or malformed sig field (bad_signature, 400) - refused AT THE GATE, nothing deposits and NOTHING quarantines: quarantine is for a corrupted log, not for someone else's bad signature (REQ-SIGN-3)
     - derivation fork/remix (consent_gate_unbuilt, 501)
     - parents on an original (parents_on_original, 400)
@@ -131,7 +132,9 @@ join_gate:
       - "id: REQ-SIGN-3"
       - rule: "fail-closed refusal semantics: present-but-bad sig (including sig on a non-ed25519 node_key, non-base64, or wrong length) refuses bad_signature (400) and deposits NOTHING - no log line, no receipt, no registry entry, no quarantine entry; the verify path answers true/false only and never explains why, so a refusal cannot become an oracle"
       - "id: REQ-SIGN-4"
-      - rule: "creator_verified truth: true iff (a) the gateway verified the signature at ingest and (b) the node_key was already registered (announce first, then emit); anything else - including a valid sig from an unregistered key - deposits as a claim with creator_verified false; verified is monotone in the registry (an unsigned re-announce never un-verifies a verified key); ABSENCE of sig stays legal and is always a claim (creator_verified false) - signing is opt-in truth, never a paywall or a ceremony"
+      - rule: "creator_verified truth: true iff (a) the gateway verified the signature at ingest and (b) the node_key was already registered (announce first, then emit); anything else - including a valid sig from an unregistered key - deposits as a claim with creator_verified false; verified is monotone in the registry (an unsigned re-announce never un-verifies a verified key); ABSENCE of sig was legal until the keys-only decision (2026-10-31) (REQ-SIGN-8): it is now refused signature_required, so a deposit is always signed; a valid signature from a key that has not announced still deposits as a claim (creator_verified false) - signing is never a paywall or a ceremony"
+      - "id: REQ-SIGN-8"
+      - rule: "KEYS-ONLY GATE (owner decision (2026-10-31), 'Keys only, claims via page', supersedes the earlier clause (2026-10-28) that an unsigned deposit is a legal claim): POST /api/ingest refuses every emit that carries no signature - sig absent or null, including a legacy key:<ref> node_key that cannot sign - with signature_required (400, wire echoed), AFTER the kind/node_key/origin/derivation gates and BEFORE anything is stored, registered or charged. Typed names are NOT deposits: they change the open demo page (POST /api/edit), a separate door that is untouched, and their entries stay labelled claims forever"
       - "id: REQ-SIGN-5"
       - rule: "node_key_fingerprint is the first 8 characters of the base64 public half (null for non-ed25519 keys); it is display/analytics material only - verification always uses the full embedded key"
       - "id: REQ-SIGN-6"

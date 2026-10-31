@@ -9,12 +9,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store, StoreError, WIRE_VERSION } from '../lib.mjs';
+import * as K from '../keys.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const owners = (s) => s.head.segs.map(([t, a]) => `${a}:${t}`);
 const mk = () => { const s = new Store(); s.seed('The quick brown fox', 'Ann'); return s; };
-const emit = (over = {}) => ({ op: 'emit', kind: 'session-log', node_key: 'key:probe-a', text: 'a unique sentence', ...over });
+// KEYS-ONLY GATE (2026-10-31): a deposit must be signed. `emit` signs with a fixed-per-run test key (PAIR_A) unless
+// `as` names another pair; overrides that are refused BEFORE the signature check (bad kind/key/origin/derivation)
+// are signed too, which is harmless. Use `unsigned()` for the refusal path.
+const PAIR_A = K.generateKeyPair(), PAIR_B = K.generateKeyPair();
+const emit = (over = {}) => {
+  const { as, ...rest } = over; const pair = as || PAIR_A;
+  const b = { op: 'emit', kind: 'session-log', node_key: pair.nodeKey, text: 'a unique sentence', ...rest };
+  return { ...b, sig: K.signBody(pair.privB64, b) };
+};
+const unsigned = (over = {}) => ({ op: 'emit', kind: 'session-log', node_key: PAIR_A.nodeKey, text: 'a unique sentence', ...over });
 const codes = (fn) => { try { fn(); return null; } catch (e) { return e instanceof StoreError ? e.code : ('NON_STORE_ERROR:' + e.message); } };
 
 // ---------- closed kind gate ----------
@@ -24,7 +34,7 @@ test('gate: closed set {node-key, session-log}; text/page map to session-log at 
   assert.equal(s.ingest(emit({ kind: 'page', text: 'mapped two' })).kind, 'session-log');
   assert.equal(s.ingest(emit({ kind: 'session-log', text: 'direct one' })).kind, 'session-log');
   // a payload with no kind but page-shaped content is the page case -> session-log
-  const { kind: _k, ...pageish } = emit({}); delete pageish.kind;
+  const { kind: _k, sig: _sg, ...pageish } = emit({}); pageish.sig = K.signBody(PAIR_A.privB64, pageish);
   assert.equal(s.ingest(pageish).kind, 'session-log');
   assert.ok(s.entries.every((e) => ['seed', 'edit', 'ingest'].includes(e.kind)));
   assert.deepEqual(s.export().entries.filter((e) => e.v > 1).map((e) => e.kind), ['session-log', 'session-log', 'session-log', 'session-log']);
@@ -66,7 +76,7 @@ test('ingest idempotence: replay acks the original receipt byte-identically and 
 test('ingest squat guard: identical bytes under a second key refuse already_deposited', () => {
   const s = mk();
   s.ingest(emit({ text: 'contested bytes' }));
-  assert.equal(codes(() => s.ingest(emit({ node_key: 'key:probe-b', text: 'contested bytes' }))), 'already_deposited');
+  assert.equal(codes(() => s.ingest(emit({ as: PAIR_B, text: 'contested bytes' }))), 'already_deposited');
 });
 
 // ---------- fork parents / consent ----------
@@ -235,7 +245,7 @@ test('server T4b: cross-key replay refuses 409 by default (the squat guard holds
   const bytes = { kind: 'session-log', text: 'identical bytes replayed by two keys ' + Math.random().toString(16).slice(2), provenance: { origin: 'authored' } };
   try {
     assert.equal((await post(base, '/api/ingest', emit(bytes))).status, 200);
-    const dup = await post(base, '/api/ingest', emit({ ...bytes, node_key: 'key:second-squatter' }));
+    const dup = await post(base, '/api/ingest', emit({ ...bytes, as: PAIR_B }));
     assert.equal(dup.status, 409, 'default: cross-key byte replay is the squat case');
     assert.equal((await dup.json()).error, 'already_deposited');
   } finally { srv.stop(); }
@@ -335,7 +345,6 @@ test('server: export REFUSES (503) on a tampered log and never re-hashes it clea
 // .yaml). Rules under test: verified only on a valid signature for a REGISTERED key; a typed/
 // unsigned deposit stays a claim; a bad signature refuses at the gate and neither deposits nor
 // quarantines; fingerprints are display-only, verification always uses the full embedded key.
-import * as K from '../keys.mjs';
 const signK = (pair, body) => { const b = { ...body }; b.sig = K.signBody(pair.privB64, b); return b; };
 const bootServer = async (env = {}) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eom-keys-'));
@@ -357,9 +366,9 @@ test('KEYS gate: signed node-key announce verifies the registry entry; verified 
   const ann = s.ingest(signK(pair, { op: 'emit', kind: 'node-key', node_key: pair.nodeKey, provenance: { attributed_to: { name: 'lab' } } }));
   assert.equal(ann.status, 'deposited'); assert.equal(ann.verified, true, 'registry verified from the checked self-signature');
   assert.equal(ann.node_key_fingerprint, pair.pubB64.slice(0, 8));
-  // monotone: an unsigned re-announce never un-verifies
-  const ann2 = s.ingest({ op: 'emit', kind: 'node-key', node_key: pair.nodeKey, provenance: { attributed_to: { name: 'lab' } } });
-  assert.equal(ann2.verified, true, 'verified never decays back to a claim');
+  // monotone, and now stronger: an unsigned re-announce is REFUSED at the gate (keys-only), so it cannot un-verify
+  assert.equal(codes(() => s.ingest({ op: 'emit', kind: 'node-key', node_key: pair.nodeKey, provenance: { attributed_to: { name: 'lab' } } })), 'signature_required');
+  assert.equal(s.nodes.get(pair.nodeKey).verified, true, 'verified never decays back to a claim');
   // the honest negative: an announce with a broken signature refuses at the gate, registering nothing
   const stranger = K.generateKeyPair();
   const bad = { op: 'emit', kind: 'node-key', node_key: stranger.nodeKey, provenance: { attributed_to: { name: 'x' } }, sig: K.signBody(stranger.privB64, { op: 'emit', kind: 'node-key', node_key: stranger.nodeKey, text: 'WRONG BODY' }) };
@@ -444,4 +453,30 @@ test('KEYS server: bad signature = 400 bad_signature with wire echo, nothing dep
       const r = await fetch(srv.base + q); assert.equal(r.status, 400, q); assert.equal((await r.json()).error, 'bad_node_key');
     }
   } finally { try { srv.child.kill('SIGKILL'); } catch { /* gone */ } }
+});
+
+// ---------- KEYS-ONLY GATE (owner ruling 2026-10-31, "Keys only, claims via page") ----------
+test('keys-only gate: an unsigned deposit, or a legacy key:<ref> that cannot sign, is refused signature_required; nothing is stored; typed names still edit the page', () => {
+  const s = mk(); const n0 = s.entries.length;
+  assert.equal(codes(() => s.ingest(unsigned({ text: 'typed-name style deposit' }))), 'signature_required');
+  assert.equal(codes(() => s.ingest({ op: 'emit', kind: 'session-log', node_key: 'key:hello-world', text: 'legacy ref, no key behind it' })), 'signature_required');
+  assert.equal(codes(() => s.ingest({ op: 'emit', kind: 'node-key', node_key: 'key:hello-world', provenance: {} })), 'signature_required');
+  assert.equal(codes(() => s.ingest({ ...unsigned({ text: 'x' }), sig: null })), 'signature_required', 'sig:null is absent, not "signed with nothing"');
+  assert.equal(s.entries.length, n0, 'nothing was deposited'); assert.equal(s.nodes.size, 0, 'nothing registered');
+  // the open demo page is a different door and is unchanged
+  const e = s.edit({ name: 'Any Visitor', text: 'The quick brown fox jumps', baseV: 1 });
+  assert.equal(e.kind, 'edit'); assert.equal(e.name, 'Any Visitor');
+  // and a signed deposit from a key that has not announced is still accepted as a claim (REQ-SIGN-4 (b) stands)
+  const r = s.ingest(emit({ text: 'signed, not yet registered' }));
+  assert.equal(r.status, 'deposited'); assert.equal(r.creator_verified, false);
+});
+test('keys-only gate at the server edge: 400 signature_required with the wire echo, and no rate budget is burned', async () => {
+  const srv = startServer({}); const { base } = await srv.ready;
+  try {
+    for (let i = 0; i < 12; i++) {
+      const r = await post(base, '/api/ingest', unsigned({ text: 'unsigned ' + i }));
+      assert.equal(r.status, 400); const b = await r.json(); assert.equal(b.error, 'signature_required'); assert.equal(b.wire, WIRE_VERSION);
+    }
+    assert.equal((await post(base, '/api/ingest', emit({ text: 'a signed one still fits the 10/window budget' }))).status, 200, 'refusals charge nothing');
+  } finally { srv.stop(); }
 });

@@ -36,8 +36,8 @@
     <li><a href="/api/hello">GET /api/hello</a> - what this binary actually speaks.</li>
     <li><a href="/api/export">GET /api/export</a> - the whole chain, as it stands.</li>
     <li><a href="/demo">/demo</a> - the human-facing page-and-attribution demo this node also serves: signature-checked deposits carry a ✓ and a key fingerprint; typed names stay visibly claims. (<code>/text</code> and <code>/attributed-text</code> answer the same page.)</li>
-    <li><a href="/api/deposits?node_key=key:hello-world">GET /api/deposits?node_key=…</a> - what one key deposited, with the same verified truth as the export.</li>
-    <li>Emit shape: <code>POST /api/emit</code> with <code>{op:"emit", node_key, kind:"session-log", payload:{text, provenance:{origin:"authored"}}}</code>; replay-safe (same bytes re-ack the original receipt).</li>
+    <li><code>GET /api/deposits?node_key=key:ed25519:…</code> - what one key deposited, with the same verified truth as the export.</li>
+    <li>Emit shape: <code>POST /api/emit</code> with <code>{op:"emit", node_key, kind:"session-log", payload:{text, provenance:{origin:"authored"}}, sig}</code>; a deposit comes from a key, so an unsigned emit is refused (<code>signature_required</code>); replay-safe (same bytes re-ack the original receipt).</li>
   </ul>
 
   <h2>Live status (fetched, not asserted)</h2>
