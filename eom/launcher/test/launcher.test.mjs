@@ -576,40 +576,84 @@ test('port hygiene: second launch REUSES with a clear message - no EADDRINUSE, n
 const TAURI_DIR = path.join(here, '..', 'tauri');
 const BUNDLE_SH = path.join(here, '..', 'scripts', 'make-mac-bundle.sh');
 
+// MAC FORGE 2026-11-10 (macOS tolerance): the F3 rows once read the live child env from /proc
+// (Linux-only; ENOENT on macOS) and briefly from `ps eww` (truncates the env tail). The recorder
+// below replaces both: a NODE_OPTIONS --require hook INSIDE every spawned process captures the
+// exact env object handed to child_process.spawn - exact on every platform, no kernel view, no
+// truncation, and it is the same recorder the Y3 sibling-spawn probe reads.
+const REC_SRC = [
+  "const cp = require('node:child_process');",
+  "const fsx = require('node:fs');",
+  "const LOGP = process.env.SEAMS_Y3_LOG;",
+  "const KEYS = (process.env.SEAMS_Y3_ENVKEYS || '').split(',').filter(Boolean);",
+  "const oSp = cp.spawn, oSpS = cp.spawnSync;",
+  "const pickEnv = (opts) => { if (!opts || !opts.env) return undefined; const o = {}; for (const k of KEYS) if (typeof opts.env[k] === 'string') o[k] = opts.env[k]; return Object.keys(o).length ? o : undefined; };",
+  "const rec = (kind, cmd, args, opts) => { try { fsx.appendFileSync(LOGP, JSON.stringify({ kind, pid: process.pid, cmd: String(cmd), args: (args || []).map(String), env: pickEnv(opts) }) + '\\n'); } catch { } };",
+  "cp.spawn = function (cmd, args, opts) { rec('spawn', cmd, args, opts); return oSp.apply(cp, arguments); };",
+  "cp.spawnSync = function (cmd, args, opts) { rec('spawnSync', cmd, args, opts); return oSpS.apply(cp, arguments); };",
+].join('\n');
+
+function bootRecorded(pL, pN, extra) {
+  const dir = tmp('seams-rec-');
+  const LOG = path.join(dir, 'spawns.jsonl');
+  const REC = path.join(dir, 'recorder.cjs');
+  fs.writeFileSync(LOG, '');
+  fs.writeFileSync(REC, REC_SRC);
+  const s = spawnCollect(LAUNCH, {
+    PORT: String(pL), NODE_ONE_PORT: String(pN), OPS_DIR: tmp('seams-ops-'), NODE_ONE_DATA_DIR: tmp('seams-n1-'),
+    SEAMS_Y3_LOG: LOG,
+    SEAMS_Y3_ENVKEYS: 'INGEST_LIMIT,EDIT_LIMIT,GLOBAL_LIMIT,READ_LIMIT,READ_GLOBAL_LIMIT',
+    NODE_OPTIONS: (process.env.NODE_OPTIONS ? process.env.NODE_OPTIONS + ' ' : '') + '--require ' + REC,
+    ...extra,
+  });
+  return { s, LOG, dir };
+}
+const spawnEventsOf = (LOG) => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+const nodeOneSpawn = (LOG) => {
+  const ev = spawnEventsOf(LOG).find((e) => e.kind === 'spawn' && /node-one[/\\]attributed-text[/\\]server\.mjs$/.test((e.args && e.args[0]) || ''));
+  if (!ev) throw new Error('node-one spawn not captured by the recorder');
+  return ev;
+};
+
 test('F3 published rate shape: launch.mjs pins the ruling budget into the node-one child env (keeper F3)', async () => {
   // The live box shipped INGEST_LIMIT at the old default 30 while docs advertised 10: the launcher
   // now ALWAYS boots node-one with the ruled shape (Erah 2026-10-26, ratified+shipped 2026-10-28).
-  // Asserted against the REAL child env via /proc - the boot shape is checkable, not folklore.
+  // Asserted against the REAL spawn env through the --require recorder: the spawn-time capture is
+  // checkable on every platform, not folklore (MAC FORGE 2026-11-10 platform tolerance).
   const [pL, pN] = await freePorts(2);
-  const s = spawnCollect(LAUNCH, { PORT: String(pL), NODE_ONE_PORT: String(pN), OPS_DIR: tmp('seams-ops-'), NODE_ONE_DATA_DIR: tmp('seams-n1-') });
+  const rec = bootRecorded(pL, pN, {});
+  const s = rec.s;
   try {
     await waitLine(s, /Seams Launcher is up/);
     const mN = s.out().match(/spawned node-one pid=(\d+)/);
     assert.ok(mN, 'node-one child pid logged:\n' + s.out().slice(0, 500));
     assert.match(s.out(), /published rate shape: INGEST_LIMIT=10 EDIT_LIMIT=10 GLOBAL_LIMIT=80 READ_LIMIT=300 READ_GLOBAL_LIMIT=1500 \(per 10-min window, socket-keyed\)/, 'the boot says what it pins');
-    const envText = fs.readFileSync(`/proc/${mN[1]}/environ`, 'latin1');
+    const ev = nodeOneSpawn(rec.LOG);
     for (const [k, v] of Object.entries({ INGEST_LIMIT: '10', EDIT_LIMIT: '10', GLOBAL_LIMIT: '80', READ_LIMIT: '300', READ_GLOBAL_LIMIT: '1500' })) {
-      assert.ok(envText.includes(`${k}=${v}\u0000`) || envText.endsWith(`${k}=${v}`), `child env must carry the published shape ${k}=${v}`);
+      assert.equal(ev.env && ev.env[k], v, `child env must carry the published shape ${k}=${v}`);
     }
   } finally {
     if (s.proc.exitCode === null) s.proc.kill('SIGKILL');
     await waitForExit(s.proc, 5000).catch(() => {});
+    fs.rmSync(rec.dir, { recursive: true, force: true });
   }
 });
 
 test('F3 operator override: an explicit INGEST_LIMIT in the launcher env passes through unchanged (expert escape)', async () => {
   const [pL, pN] = await freePorts(2);
-  const s = spawnCollect(LAUNCH, { PORT: String(pL), NODE_ONE_PORT: String(pN), OPS_DIR: tmp('seams-ops-'), NODE_ONE_DATA_DIR: tmp('seams-n1-'), INGEST_LIMIT: '30' });
+  const rec = bootRecorded(pL, pN, { INGEST_LIMIT: '30' });
+  const s = rec.s;
   try {
     await waitLine(s, /Seams Launcher is up/);
     const mN = s.out().match(/spawned node-one pid=(\d+)/);
     assert.ok(mN, 'node-one child pid logged');
     assert.match(s.out(), /published rate shape: INGEST_LIMIT=30 EDIT_LIMIT=10/, 'the boot notes the override verbatim');
-    const envText = fs.readFileSync(`/proc/${mN[1]}/environ`, 'latin1');
-    assert.ok(envText.includes('INGEST_LIMIT=30\u0000') || envText.endsWith('INGEST_LIMIT=30'), 'operator-set knob survives verbatim');
+    const ev = nodeOneSpawn(rec.LOG);
+    assert.equal(ev.env && ev.env.INGEST_LIMIT, '30', 'operator-set knob survives verbatim');
   } finally {
     if (s.proc.exitCode === null) s.proc.kill('SIGKILL');
     await waitForExit(s.proc, 5000).catch(() => {});
+    fs.rmSync(rec.dir, { recursive: true, force: true });
   }
 });
 
@@ -795,7 +839,9 @@ function unpackBundle() {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'seams-unpack-'));
   execFileSync('bash', [BUNDLE_SH], { env: { ...process.env, SEAMS_BUNDLE_DIR: out, SEAMS_LAUNCHER_DIR: path.join(here, '..') } });
   execFileSync('tar', ['-xf', path.join(out, 'seams-launcher-mac-latest.tar.gz'), '-C', out]);
-  return { out, root: path.join(out, 'seams-launcher') };
+  // macOS tmpdir is a /var -> /private/var symlink; the boot announces the realpath, so compare
+  // the realpath side (MAC FORGE 2026-11-10).
+  return { out, root: path.join(fs.realpathSync(out), 'seams-launcher') };
 }
 
 test('bundle layout: beforeDevCommand boots BOTH servers from <tmp>/tauri; node-one resolves INSIDE the unpacked dir', async () => {
@@ -1036,4 +1082,54 @@ test('R1: version skew or a dead gateway holds the emit launcher-side, nothing s
     assert.equal(r.status, 409); assert.equal(r.body.error, 'held by launcher');
     assert.equal((await jfetch(base + '/gateway/hello')).status, 502);
   } finally { await killed(s.proc); }
+});
+
+
+// ---------------- 13b. Y3 sibling-spawn-absence probe (MAC FORGE 2026-11-10, gap B) -----------
+// The acceptance battery's Y3 row: the launch.mjs child-env spawn site (supervise -> spawn) must
+// yield EXACTLY the two supervised node entries and ZERO sibling spawns - checked at the spawn
+// site AND inside the supervised children (the recorder rides NODE_OPTIONS into every supervised
+// process, so a server quietly spawning a helper behind launch.mjs' back lands in the same log).
+// Red-first evidence (tamper -> red -> restore -> green) is recorded in
+// handoffs/2026-11-10-MAC-FORGE-REPORT.md.
+test('Y3 sibling-spawn absence: the launch.mjs spawn site yields exactly the two supervised entries and zero siblings', async () => {
+  const [pL, pN] = await freePorts(2);
+  const rec = bootRecorded(pL, pN, {});
+  const s = rec.s;
+  try {
+    await waitLine(s, /Seams Launcher is up/);
+    const events = spawnEventsOf(rec.LOG);
+    const mIds = [...s.out().matchAll(/spawned (node-one|launcher) pid=(\d+)/g)];
+    assert.equal(mIds.length, 2, 'both children were SPAWNED here:\n' + s.out().slice(0, 800));
+    const launchPid = s.proc.pid;
+    const onePid = Number(mIds.find((m) => m[1] === 'node-one')[2]);
+    const lauPid = Number(mIds.find((m) => m[1] === 'launcher')[2]);
+    // (1) the spawn site: exactly the two supervised entries, nothing else, from launch.mjs itself
+    const mine = events.filter((e) => e.pid === launchPid);
+    assert.equal(mine.length, 2, 'launch.mjs made exactly 2 spawns, saw ' + JSON.stringify(mine));
+    for (const e of mine) {
+      assert.equal(e.kind, 'spawn');
+      assert.equal(e.cmd, process.execPath, 'the spawn site execs node, nothing else');
+      assert.equal(e.args.length, 1, 'one argument: the server entry - no inline code, no helpers');
+      assert.match(e.args[0], /(?:^|[\\/])server\.mjs$/, 'supervised entries are server.mjs files: ' + e.args[0]);
+    }
+    // here = eom/launcher/test; the repo layout resolves entries one level up from there
+    assert.deepEqual(mine.map((e) => e.args[0]).sort(), [
+      path.join(here, '..', '..', 'node-one', 'attributed-text', 'server.mjs'),
+      path.join(here, '..', 'server.mjs'),
+    ].sort(), 'exactly the two declared supervised entries');
+    // (2) sibling absence INSIDE the supervised children: at boot they spawn nothing at all
+    const childEvents = events.filter((e) => e.pid === onePid || e.pid === lauPid);
+    assert.equal(childEvents.length, 0, 'a supervised child spawned a sibling at boot: ' + JSON.stringify(childEvents));
+    // (3) no ceremony spawns at boot; the sidecar keeps its single python spawn site; so does launch.mjs
+    assert.ok(!events.some((e) => /python|fakepy/.test(e.cmd)), 'no ceremony spawn outside a requested step');
+    const sc = fs.readFileSync(path.join(here, '..', 'hwkey-sidecar.mjs'), 'utf8');
+    assert.equal((sc.match(/spawn\(/g) || []).length, 1, 'the sidecar has exactly one python spawn site');
+    const lm = fs.readFileSync(path.join(here, '..', 'launch.mjs'), 'utf8');
+    assert.equal((lm.match(/spawn\(process\.execPath/g) || []).length, 1, 'launch.mjs has exactly one supervised spawn site');
+  } finally {
+    if (s.proc.exitCode === null) s.proc.kill('SIGTERM');
+    await waitForExit(s.proc, 6000).catch(() => { if (s.proc.exitCode === null) s.proc.kill('SIGKILL'); });
+    fs.rmSync(rec.dir, { recursive: true, force: true });
+  }
 });

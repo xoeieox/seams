@@ -28,7 +28,7 @@ import {
   WIRE_PIN, helloGate, canEmit, NODE_YAML_DEFAULT, renderDeclarations, appendPacket, parseReplies, parseQueueTasks,
   composeBrief, lintPointers, watchReplies, buildConsent,
 } from './launcher-core.mjs';
-import { validateHwkey } from './hwkey-core.mjs';
+import { validateHwkey, createPinVault } from './hwkey-core.mjs';
 import { runHwkey, reapHwkeySidecars } from './hwkey-sidecar.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -41,13 +41,19 @@ const NODE_ONE_URL = (process.env.NODE_ONE_URL || 'http://127.0.0.1:8080').repla
 // ONE spawn site (hwkey-sidecar.mjs). Validation is closed-set (hwkey-core.mjs); the staging keys
 // dir is injected server-side and can never be steered from the window; PROD (/data/zephyr/keys)
 // needs BOTH the explicit body flag AND SEAMS_HWKEY_ALLOW_PROD=1 at boot, and the CLI still
-// re-guards underneath. The PIN (ZEPHYR_HWKEY_PIN) rides only in this process's environment to the
-// CLI's env - never argv, never logs, never a response body. Dry-run is the norm, not the fallback.
+// re-guards underneath. Amendment (a) PIN lifecycle (MAC FORGE 2026-11-10): the PIN
+// (ZEPHYR_HWKEY_PIN) is ADOPTED OUT of this process's environment at boot (adoptedFromEnv), reaches
+// the CLI's env only through a per-step in-flight token, and the step's finally clears it - never
+// argv, never logs, never a response body. Dry-run is the norm, not the fallback.
 const HWKEY_PYTHON = process.env.SEAMS_HWKEY_PYTHON || 'python3';
 const HWKEY_ZEPHYR = process.env.SEAMS_HWKEY_ZEPHYR || null;
 const HWKEY_KEYS_DIR = process.env.SEAMS_HWKEY_KEYS_DIR || path.join(OPS_DIR, 'hwkey-keys');
 const HWKEY_ALLOW_PROD = process.env.SEAMS_HWKEY_ALLOW_PROD === '1';
 const HWKEY_MODULE = process.env.SEAMS_PKCS11_MODULE || null;
+// Amendment (a) PIN lifecycle: one vault for the whole server; the PIN is adopted out of the
+// environment at boot (it never rides process.env for the server lifetime) and each step clears it.
+const hwkeyPin = createPinVault();
+hwkeyPin.adoptedFromEnv();
 
 // --- local/loopback posture gate (must-never: nothing external) -----------------------------
 function loopbackOnly(u) {
@@ -233,7 +239,18 @@ const server = http.createServer(async (req, res) => {
       let b = {}; try { b = JSON.parse((await readBody(req)) || '{}'); } catch { return fail(res, 400, 'bad_json', 'Body must be a JSON object.'); }
       const built = validateHwkey(action, b, { allowProd: HWKEY_ALLOW_PROD, importDir: opsFile('hwkey-imports') });
       if (built.refusal) return send(res, built.refusal.code, { error: built.refusal.name, message: built.refusal.plain, honesty: 'asserted' });
-      const r = await runHwkey(action, built, { python: HWKEY_PYTHON, zephyrDir: HWKEY_ZEPHYR, keysDir: HWKEY_KEYS_DIR, module: HWKEY_MODULE });
+      // Amendment (a): the PIN rides only in-flight - one token per step, cleared in the finally
+      // whether the step resolved, refused, or timed out.
+      const pinTok = hwkeyPin.beginStep();
+      let r;
+      try {
+        r = await runHwkey(action, built, {
+          python: HWKEY_PYTHON, zephyrDir: HWKEY_ZEPHYR, keysDir: HWKEY_KEYS_DIR, module: HWKEY_MODULE,
+          env: pinTok ? { PATH: process.env.PATH, HOME: process.env.HOME, ZEPHYR_HWKEY_PIN: pinTok.ZEPHYR_HWKEY_PIN } : undefined,
+        });
+      } finally {
+        hwkeyPin.endStep();
+      }
       return send(res, r.http, r.body);
     }
 

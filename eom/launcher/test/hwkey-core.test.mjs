@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
   HWKEY_ACTIONS, PROVISION_ROUTES, REVOKE_REASONS, TOUCH_HINT,
-  validateHwkey, classifyHwkeyError, statusModel, flowSteps, hwkeyResultView,
+  validateHwkey, classifyHwkeyError, statusModel, flowSteps, hwkeyResultView, createPinVault,
 } from '../hwkey-core.mjs';
 import { runHwkey, reapHwkeySidecars, CHILD_ENV_ALLOWLIST } from '../hwkey-sidecar.mjs';
 import { serve, killed, jfetch, POSTJ, LAUNCHER } from './helpers.mjs';
@@ -202,7 +202,10 @@ test('env allowlist: sidecar spawn carries ONLY PATH/HOME/ZEPHYR_HWKEY_PIN/ZEPHY
     const dump = JSON.parse(fs.readFileSync(path.join(dir, 'envdump.json'), 'utf8'));
     assert.ok(!('AWS_SECRET' in dump), 'AWS_SECRET reached the sidecar child - the env is not an allowlist');
     assert.ok(!('SEAMS_HWKEY_ALLOW_PROD' in dump), 'a server-side gate sentinel reached the child');
-    for (const k of Object.keys(dump)) assert.ok(CHILD_ENV_ALLOWLIST.includes(k), 'foreign env key reached the child: ' + k);
+    // macOS (dyld) injects __CF_USER_TEXT_ENCODING into every child regardless of the passed env -
+    // uid-keyed, secret-free. Tolerated ONLY on darwin; every other platform stays strict.
+    const PLATFORM_INJECTED = process.platform === 'darwin' ? ['__CF_USER_TEXT_ENCODING'] : [];
+    for (const k of Object.keys(dump)) assert.ok(CHILD_ENV_ALLOWLIST.includes(k) || PLATFORM_INJECTED.includes(k), 'foreign env key reached the child: ' + k);
     assert.equal(dump.ZEPHYR_HWKEY_PIN, '4711', 'the PIN must reach the ceremony child via env (never argv)');
     assert.equal(dump.ZEPHYR_PKCS11_MODULE, '/lib/fake-ykcs11.so');
     assert.deepEqual(CHILD_ENV_ALLOWLIST.slice().sort(), ['HOME', 'PATH', 'ZEPHYR_HWKEY_PIN', 'ZEPHYR_PKCS11_MODULE'].sort());
@@ -278,4 +281,51 @@ test('consent copy render: rc=20 surfaces the consent copy VERBATIM through the 
   assert.equal(hwkeyResultView({ error: 'cli_error', plain: 'x', verbatim: 'y' }).kind, 'error');
   assert.equal(hwkeyResultView({}).kind, 'ok');
   assert.notEqual(classifyHwkeyError(CONSENT_COPY).name, 'consent_required', 'consent is an EXIT-CODE class, not a string-match of the classifier');
+});
+
+// ---------- GAP A (MAC FORGE 2026-11-10): PIN lifecycle - spec amendment (a) clause ----------
+// Proves the lifecycle end to end on the real spawn: boot adoption out of the server environment,
+// in-flight retention through the step token, post-step clearing (server-side slot and env),
+// ceremony re-arm from the vault, and the server wiring rails (structural, house style).
+test('PIN lifecycle: server clears the PIN when a step ends - retained only in-flight (amendment a)', async () => {
+  const { dir, python } = fakePython();
+  const PIN = '4711';
+  process.env.ZEPHYR_HWKEY_PIN = PIN;
+  process.env.AWS_SECRET = 'AKIA-SENTINEL-gapA-never-child';
+  const vault = createPinVault();
+  try {
+    assert.equal(vault.adoptedFromEnv(), true, 'a PIN present at boot is adopted');
+    assert.ok(!('ZEPHYR_HWKEY_PIN' in process.env), 'the PIN must NOT ride the server environment after adoption');
+    assert.deepEqual(vault.state(), { adopted: true, inFlight: false }, 'between steps nothing is in flight');
+    assert.ok(!JSON.stringify(vault).includes(PIN), 'the vault never serializes the PIN');
+    const tok = vault.beginStep();
+    assert.equal(tok && tok.ZEPHYR_HWKEY_PIN, PIN, 'the step token carries the PIN');
+    assert.equal(vault.state().inFlight, true, 'the PIN is retained in-flight only');
+    const r = await runHwkey('detect', validateHwkey('detect', {}, OPTS), {
+      python, zephyrDir: dir, keysDir: path.join(dir, 'keys'),
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, ZEPHYR_HWKEY_PIN: tok.ZEPHYR_HWKEY_PIN },
+    });
+    assert.equal(r.http, 200, 'shim detect must exit 0: ' + JSON.stringify(r.body));
+    assert.ok(await waitFile(path.join(dir, 'envdump.json'), 3000), 'shim never recorded the child env');
+    const dump = JSON.parse(fs.readFileSync(path.join(dir, 'envdump.json'), 'utf8'));
+    assert.equal(dump.ZEPHYR_HWKEY_PIN, PIN, 'in-flight retention: the child sees the PIN during the step');
+    assert.ok(!('AWS_SECRET' in dump), 'the server env is not the spawn source - the in-flight token is');
+    vault.endStep();
+    assert.equal(vault.state().inFlight, false, 'the step end clears the server-side in-flight copy');
+    assert.ok(!('ZEPHYR_HWKEY_PIN' in process.env), 'post-step: no PIN in the server environment');
+    process.env.ZEPHYR_HWKEY_PIN = 'LATE-EXPORT-must-be-swept';
+    const tok2 = vault.beginStep();
+    assert.equal(tok2.ZEPHYR_HWKEY_PIN, PIN, 'the vault re-arms later steps from its held secret - no env re-export needed');
+    vault.endStep();
+    assert.ok(!('ZEPHYR_HWKEY_PIN' in process.env), 'clear-on-step-end is unconditional: a late env copy is swept at step end');
+    const srv = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'server.mjs'), 'utf8');
+    assert.match(srv, /const hwkeyPin = createPinVault\(\);/, 'the server owns exactly one vault');
+    assert.match(srv, /hwkeyPin\.adoptedFromEnv\(\);/, 'the server adopts the PIN out of its environment at boot');
+    assert.match(srv, /finally\s*\{\s*hwkeyPin\.endStep\(\);/, 'every step clears the PIN in a finally');
+    assert.ok(!/runHwkey\([\s\S]{0,500}\.\.\.process\.env/.test(srv), 'the step spawn env never spreads process.env');
+  } finally {
+    delete process.env.ZEPHYR_HWKEY_PIN;
+    delete process.env.AWS_SECRET;
+    vault.endStep();
+  }
 });

@@ -254,3 +254,37 @@ export function flowSteps(model, last) {
     { id: 'revoke', label: 'Revoke', done: false, always: true, detail: 'anchor-trusted credential; no un-revoke' },
   ];
 }
+
+// --- PIN lifecycle (spec amendment (a) clause, MAC FORGE 2026-11-10) --------------------------
+// 'The server clears the PIN when a step ends (retain only in-flight).' The ceremony PIN enters
+// the launcher ONLY as the server process environment at boot; createPinVault() ADOPTS it there
+// (deleting the env entry immediately), so it never rides process.env for the server lifetime.
+// Each step receives a one-use in-flight token carrying the value to the single spawn site;
+// endStep() clears the server-side slot AND sweeps any late process.env copy. Pure like the rest
+// of this layer: no fs, no child_process; the closure is the only holder and it never serializes.
+export const HWKEY_PIN_ENV = 'ZEPHYR_HWKEY_PIN';
+
+export function createPinVault() {
+  let secret = null;
+  let adopted = false;
+  let token = null; // the ONLY in-flight holder while a step runs
+  return {
+    adoptedFromEnv() {
+      const v = process.env[HWKEY_PIN_ENV];
+      if (typeof v === 'string' && v !== '') { secret = v; adopted = true; }
+      delete process.env[HWKEY_PIN_ENV];
+      return adopted;
+    },
+    beginStep() {
+      if (secret === null) return null;
+      token = { value: secret };
+      return { [HWKEY_PIN_ENV]: token.value };
+    },
+    endStep() {
+      token = null;
+      delete process.env[HWKEY_PIN_ENV]; // belt: clear-on-step-end is unconditional
+    },
+    state() { return { adopted, inFlight: token !== null }; }, // introspection, never the value
+    toJSON() { return { adopted, inFlight: token !== null }; },
+  };
+}
