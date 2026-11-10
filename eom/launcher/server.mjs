@@ -28,11 +28,26 @@ import {
   WIRE_PIN, helloGate, canEmit, NODE_YAML_DEFAULT, renderDeclarations, appendPacket, parseReplies, parseQueueTasks,
   composeBrief, lintPointers, watchReplies, buildConsent,
 } from './launcher-core.mjs';
+import { validateHwkey } from './hwkey-core.mjs';
+import { runHwkey, reapHwkeySidecars } from './hwkey-sidecar.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
 const OPS_DIR = process.env.OPS_DIR || path.join(here, 'ops');
 const NODE_ONE_URL = (process.env.NODE_ONE_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
+
+// --- hardware-key ceremony plumbing (Erah ruling D6, 2026-11-09) -------------------------------
+// The window drives zephyr.hwkey through exactly ONE route (POST /api/hwkey/<action>) and exactly
+// ONE spawn site (hwkey-sidecar.mjs). Validation is closed-set (hwkey-core.mjs); the staging keys
+// dir is injected server-side and can never be steered from the window; PROD (/data/zephyr/keys)
+// needs BOTH the explicit body flag AND SEAMS_HWKEY_ALLOW_PROD=1 at boot, and the CLI still
+// re-guards underneath. The PIN (ZEPHYR_HWKEY_PIN) rides only in this process's environment to the
+// CLI's env - never argv, never logs, never a response body. Dry-run is the norm, not the fallback.
+const HWKEY_PYTHON = process.env.SEAMS_HWKEY_PYTHON || 'python3';
+const HWKEY_ZEPHYR = process.env.SEAMS_HWKEY_ZEPHYR || null;
+const HWKEY_KEYS_DIR = process.env.SEAMS_HWKEY_KEYS_DIR || path.join(OPS_DIR, 'hwkey-keys');
+const HWKEY_ALLOW_PROD = process.env.SEAMS_HWKEY_ALLOW_PROD === '1';
+const HWKEY_MODULE = process.env.SEAMS_PKCS11_MODULE || null;
 
 // --- local/loopback posture gate (must-never: nothing external) -----------------------------
 function loopbackOnly(u) {
@@ -83,6 +98,7 @@ const STATIC = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/launcher-core.mjs': ['../launcher-core.mjs', 'text/javascript; charset=utf-8'],
+  '/hwkey-core.mjs': ['../hwkey-core.mjs', 'text/javascript; charset=utf-8'], // pure ceremony core: same honesty core serves UI, server, tests
   // PWA shell (installable app window). sw.js caches THESE only - never /api, /ops, /agent (see public/sw.js).
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
@@ -208,6 +224,18 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/export' && req.method === 'GET') return proxy(res, 'GET', '/api/export');
     if (p === '/api/ingest' && req.method === 'POST') return proxy(res, 'POST', '/api/ingest', await readBody(req));
     if (p === '/api/deposits' && req.method === 'GET') return proxy(res, 'GET', '/api/deposits' + url.search);
+
+    // Hardware-key ceremony (slot 9a): seven closed-set steps, one spawn site, zero retries.
+    // Refusals arrive in the honest vocabulary classified from the CLI's verbatim stderr — the
+    // rv 0x101 touch truth outranks the PKCS#11 "not logged in" wording, always shown together.
+    if (p.startsWith('/api/hwkey/') && req.method === 'POST') {
+      const action = decodeURIComponent(p.slice('/api/hwkey/'.length));
+      let b = {}; try { b = JSON.parse((await readBody(req)) || '{}'); } catch { return fail(res, 400, 'bad_json', 'Body must be a JSON object.'); }
+      const built = validateHwkey(action, b, { allowProd: HWKEY_ALLOW_PROD, importDir: opsFile('hwkey-imports') });
+      if (built.refusal) return send(res, built.refusal.code, { error: built.refusal.name, message: built.refusal.plain, honesty: 'asserted' });
+      const r = await runHwkey(action, built, { python: HWKEY_PYTHON, zephyrDir: HWKEY_ZEPHYR, keysDir: HWKEY_KEYS_DIR, module: HWKEY_MODULE });
+      return send(res, r.http, r.body);
+    }
 
     // Public gateway (R1): present only when SEAMS_GATEWAY_URL was injected at boot; otherwise 404.
     if (p.startsWith('/gateway/')) {
@@ -410,3 +438,14 @@ server.on('error', (err) => {
   console.error(`seams-launcher could not listen on 127.0.0.1:${PORT}: ${err && err.message ? err.message : err}`);
   process.exit(1);
 });
+
+// Amendment (b) (panel-fold 2026-11-09): no ceremony child outlives this server. The sidecar's
+// spawns are detached process groups; on ANY exit path - normal, error, SIGINT/SIGTERM - the sweep
+// kills every registered group (kill(-pid)) and runs the belt-and-braces pkill pass for
+// `python -m zephyr.hwkey` strays (hwkey-sidecar.mjs reapHwkeySidecars). The sweep is idempotent.
+let hwkeySwept = false;
+const sweepHwkeySidecars = () => { if (hwkeySwept) return; hwkeySwept = true; reapHwkeySidecars(); };
+process.on('exit', sweepHwkeySidecars);
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => { sweepHwkeySidecars(); process.exit(0); });
+}
