@@ -1,0 +1,256 @@
+// Seams launcher — hardware-key setup flow, pure core. ZERO deps, browser-safe (no node imports):
+// this file is imported by public/app.js AND by the node --test battery AND by server.mjs. The
+// spawn lives in hwkey-sidecar.mjs; nothing here touches disk, net, or child processes.
+//
+// What this is: the request/validation/refusal-classifier layer for the YubiKey PIV slot-9a
+// ceremony (Erah ruling D6, 2026-11-09; spec reports/2026-11-09-launcher-hwkey/REPORT.md section 5).
+// The ceremony itself is zephyr.hwkey (a python CLI); this window is the driver and the honest
+// mirror. The same structural honesty rule as everywhere else in the launcher: every claim row
+// carries 'verified' (a machinery check ran THIS session — here: fresh zephyr.hwkey output read by
+// this launcher's own child process) or 'asserted' (the CLI's own claims dict, the device's word,
+// the registry's word — never re-derived here).
+//
+// Closed sets everywhere, no defaults on safety-bearing fields:
+//   - action is one of the seven flow steps, unknown refuses before spawn;
+//   - the PIN NEVER enters this layer at all (server env -> CLI env only; argv leaks to ps);
+//   - import/root-key FILES are basenames under the custody dir — path traversal dead on arrival;
+//   - the PROD keys dir is refused UNLESS both gates hold (body.i_understand_this_is_prod === true
+//     AND server env SEAMS_HWKEY_ALLOW_PROD=1) — the keymint.py:52 _prod_guard_blocks precedent,
+//     enforced at the launcher edge before anything spawns. Dry-run is the default and the norm.
+export const HWKEY_ACTIONS = ['detect', 'provision', 'pair', 'register', 'verify', 'status', 'revoke'];
+export const PROVISION_ROUTES = ['generate', 'import'];
+export const REVOKE_REASONS = ['rotated', 'retired', 'compromised'];
+
+// Spike ground truth (mem spike/y1-piv-ed25519-signing-roundtrip-2026-08-13): touch-policy always
+// makes a missing physical touch surface as the MISLEADING CKR_USER_NOT_LOGGED_IN (rv 0x101).
+// The UI must render "touch the key", never a wrong "wrong PIN" story. Single source: hw_signer.TOUCH_HINT.
+export const TOUCH_HINT =
+  'The key was not touched. A missing physical touch on a YubiKey with touch-policy always ' +
+  'reports as "user not logged in" — it is NOT a wrong PIN. Put a finger on the metal and run the step again.';
+
+// Error vocabulary — classifier output, drives the refusal boxes. Every entry honest, no retries
+// hidden behind any of them: a ceremony mutation never blind-retries (the key either moved or it did not).
+export const HWKEY_REFUSALS = {
+  unknown_action: { code: 400, plain: 'Not a hardware-key flow step. Closed set: ' + HWKEY_ACTIONS.join(', ') + '.' },
+  bad_serial: { code: 400, plain: 'A YubiKey serial is 4-12 digits — shown by Detect, never typed from memory.' },
+  bad_hex: { code: 400, plain: 'A hardware Ed25519 public key is exactly 64 hex characters (32 raw bytes).' },
+  bad_pubkey_id: { code: 400, plain: 'pubkey_id must look like ed25519:<base64> — copy it from a proof, do not type it.' },
+  bad_agent_id: { code: 400, plain: 'agent_id: 1-64 chars of letters, digits, dot, dash, colon.' },
+  bad_route: { code: 400, plain: 'Provision routes are a closed set: generate (keygen ON the device) or import (PKCS#8 PEM fallback).' },
+  bad_reason: { code: 400, plain: 'Revoke reasons are a closed set: rotated, retired, compromised.' },
+  bad_file: { code: 400, plain: 'Key/certificate FILES are bare filenames under the custody dir (ops/hwkey-imports), ending .pem/.key/.pk8 — no paths.' },
+  bad_json: { code: 400, plain: 'Body must be a JSON object with exactly the fields this step names.' },
+  no_pin: { code: 400, plain: 'The ceremony PIN is missing. It never crosses this window: export ZEPHYR_HWKEY_PIN=... for the launcher server process (server env only), then retry. The PIN is never an argument and never logged.' },
+  prod_guard: { code: 403, plain: 'Refused: this window writes the staging keys dir only. The PROD registry (/data/zephyr/keys) needs BOTH the explicit body flag i_understand_this_is_prod AND the server booted with SEAMS_HWKEY_ALLOW_PROD=1. Nothing was written.' },
+  no_key: { code: 409, plain: 'No YubiKey token present. Insert it and run Detect. Nothing was modified.' },
+  no_module: { code: 503, plain: 'No PKCS#11 module (libykcs11) found on this host, or the zephyr package is not importable by SEAMS_HWKEY_PYTHON. Install yubico-piv-tool / point SEAMS_HWKEY_ZEPHYR at the zephyr checkout. Nothing was modified.' },
+  empty_slot: { code: 409, plain: 'Slot 9a is empty — provision it first (step 2). Registration takes no key nobody read off a device.' },
+  populated: { code: 409, plain: 'Slot 9a ALREADY HOLDS A KEY — refusing to overwrite. Rotation is an explicit ceremony (revoke the old anchor first), not a re-provision.' },
+  identity: { code: 409, plain: 'Byte-identity proof FAILED — the device does not hold the exact expected key. No proof was written and nothing can register. The two keys are NOT identical.' },
+  fail_closed: { code: 409, plain: 'FAIL CLOSED: the ceremony expected one key and the device answers another. Nothing fell back to software, nothing was written.' },
+  cli_error: { code: 400, plain: 'The ceremony CLI refused. Its verbatim words are shown; nothing was retried.' },
+  hwkey_timeout: { code: 504, plain: 'The step timed out (the key was likely never touched). A vendor operation may still be in flight — re-read Detect before re-running. Nothing was retried.' },
+  hwkey_unavailable: { code: 503, plain: 'The ceremony sidecar could not start on this host. Nothing was modified.' },
+  consent_required: { code: 403, plain: 'The ceremony CLI stopped for consent. Its words are shown verbatim below — read them, then re-run only with the agreement the tool names. Nothing was written.' },
+};
+
+// amendment (c), panel-fold 2026-11-09: the CLI's CONSENT exit code. It is a result CLASS, decided
+// by the child's exit code in the sidecar - never a string match in classifyHwkeyError, and never
+// rendered under a system-error banner. The copy itself rides VERBATIM from the CLI in consent_copy.
+export const HWKEY_RC_CONSENT = 20;
+
+/**
+ * The UI result-view classifier (Hardware tab render path, shared by app.js and the battery).
+ * Maps a sidecar/server response body to exactly one banner class:
+ *   - { kind: 'consent', copy } - the consent copy, VERBATIM, rendered as consent truth;
+ *   - { kind: 'error', ... }    - the honest refusal banner (named class + plain + verbatim);
+ *   - { kind: 'ok' }            - success.
+ * The UI MUST branch on kind; only 'error' may render under the system-error banner.
+ */
+export function hwkeyResultView(body) {
+  const bd = body && typeof body === 'object' ? body : {};
+  if (bd.error === 'consent_required') {
+    return { kind: 'consent', name: 'consent_required', copy: String(bd.consent_copy || ''), verbatim: String(bd.consent_copy || '') };
+  }
+  if (bd.error) {
+    return { kind: 'error', name: String(bd.error), copy: String(bd.plain || bd.message || ''), verbatim: String(bd.verbatim || '') };
+  }
+  return { kind: 'ok', name: null, copy: '', verbatim: '' };
+}
+
+// closed-set field shapes (string-validated here; the CLI re-validates independently — two doors)
+const RE = {
+  serial: /^[0-9]{4,12}$/,
+  hex64: /^[0-9a-f]{64}$/,
+  pubkeyId: /^ed25519:[A-Za-z0-9+/=]{8,88}$/,
+  agentId: /^[A-Za-z0-9][A-Za-z0-9.:\-]{0,63}$/,
+  filename: /^[A-Za-z0-9][A-Za-z0-9._\-]{0,63}\.(pem|key|pk8)$/,
+};
+
+const refusal = (name) => ({ refusal: { name, code: HWKEY_REFUSALS[name].code, plain: HWKEY_REFUSALS[name].plain } });
+
+/**
+ * Validate a flow request and build the CLI argv (without the global --keys-dir/--json flags —
+ * the sidecar injects those, so no caller can steer the staging dir).
+ * opts: { allowProd: boolean, importDir: string }
+ * Returns { argv, timeoutMs, prod } or { refusal }.
+ */
+export function validateHwkey(action, body = {}, opts = {}) {
+  if (!HWKEY_ACTIONS.includes(action)) return refusal('unknown_action');
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return refusal('bad_json');
+  const importDir = String(opts.importDir || 'ops/hwkey-imports').replace(/\/+$/, '');
+  const file = (name) => {
+    if (typeof name !== 'string' || !RE.filename.test(name)) return null;
+    return importDir + '/' + name; // containment by construction: basename-only
+  };
+
+  switch (action) {
+    case 'detect':
+      return { argv: ['detect'], timeoutMs: 20000, prod: false };
+    case 'status':
+      return { argv: ['status'], timeoutMs: 20000, prod: false };
+
+    case 'provision': {
+      const allowed = ['serial', 'route', 'import_file', 'i_understand_this_is_prod'];
+      if (!onlyKeys(body, allowed)) return refusal('bad_json');
+      if (!RE.serial.test(body.serial)) return refusal('bad_serial');
+      if (!PROVISION_ROUTES.includes(body.route)) return refusal('bad_route');
+      const argv = ['provision-9a', '--serial', body.serial, '--route', body.route];
+      if (body.route === 'import') {
+        const f = file(body.import_file);
+        if (!f) return refusal('bad_file');
+        argv.push('--import-file', f);
+      } else if (body.import_file) {
+        return refusal('bad_json'); // generate cannot carry a file
+      }
+      return withProd({ argv, timeoutMs: 45000 }, body, opts); // touch latency lives here
+    }
+
+    case 'pair': {
+      const allowed = ['serial', 'import_file', 'expect_pubkey_hex', 'i_understand_this_is_prod'];
+      if (!onlyKeys(body, allowed)) return refusal('bad_json');
+      if (!RE.serial.test(body.serial)) return refusal('bad_serial');
+      const f = file(body.import_file);
+      if (!f) return refusal('bad_file');
+      if (!RE.hex64.test(body.expect_pubkey_hex || '')) return refusal('bad_hex');
+      const argv = ['provision-9a', '--serial', body.serial, '--route', 'import',
+        '--import-file', f, '--expect-pubkey-hex', body.expect_pubkey_hex, '--pair'];
+      return withProd({ argv, timeoutMs: 45000 }, body, opts);
+    }
+
+    case 'register': {
+      const allowed = ['pubkey_hex', 'agent_id', 'software_root_key_file', 'i_understand_this_is_prod'];
+      if (!onlyKeys(body, allowed)) return refusal('bad_json');
+      if (!RE.hex64.test(body.pubkey_hex || '')) return refusal('bad_hex');
+      if (!RE.agentId.test(body.agent_id || '')) return refusal('bad_agent_id');
+      const f = file(body.software_root_key_file);
+      if (!f) return refusal('bad_file');
+      const argv = ['register-hardware-anchor', '--pubkey-hex', body.pubkey_hex,
+        '--agent-id', body.agent_id, '--software-root-key-file', f];
+      return withProd({ argv, timeoutMs: 20000 }, body, opts);
+    }
+
+    case 'verify': {
+      const allowed = ['pubkey_hex', 'check_device'];
+      if (!onlyKeys(body, allowed)) return refusal('bad_json');
+      if (!RE.hex64.test(body.pubkey_hex || '')) return refusal('bad_hex');
+      const argv = ['verify-hardware-anchor', '--pubkey-hex', body.pubkey_hex];
+      if (body.check_device === true) argv.push('--check-device');
+      return { argv, timeoutMs: 25000, prod: false };
+    }
+
+    case 'revoke': {
+      const allowed = ['pubkey_id', 'reason', 'software_root_key_file', 'i_understand_this_is_prod'];
+      if (!onlyKeys(body, allowed)) return refusal('bad_json');
+      if (!RE.pubkeyId.test(body.pubkey_id || '')) return refusal('bad_pubkey_id');
+      if (!REVOKE_REASONS.includes(body.reason)) return refusal('bad_reason');
+      const f = file(body.software_root_key_file);
+      if (!f) return refusal('bad_file');
+      const argv = ['revoke-hardware-anchor', '--pubkey-id', body.pubkey_id,
+        '--reason', body.reason, '--software-root-key-file', f];
+      return withProd({ argv, timeoutMs: 20000 }, body, opts);
+    }
+
+    default:
+      return refusal('unknown_action');
+  }
+}
+
+const onlyKeys = (body, allowed) => Object.keys(body).every((k) => allowed.includes(k));
+
+// the prod double-gate, launcher edge (keymint.py:52 precedent). EITHER gate missing => staging.
+// BOTH present => the CLI itself STILL re-guards; this never bypasses, it only authorizes the flag.
+function withProd(built, body, opts) {
+  const want = body.i_understand_this_is_prod === true;
+  if (!want) return { ...built, prod: false };
+  if (opts.allowProd !== true) return refusal('prod_guard');
+  return { ...built, prod: true };
+}
+
+/**
+ * Classify the CLI's verbatim stderr into honest vocabulary. Ordering matters: the touch signal
+ * (rv 0x101 / CKR_USER_NOT_LOGGED_IN / the CLI's own TOUCH_HINT) outranks everything, because
+ * its raw text LIES ("not logged in") and the UI must show the truth instead.
+ * Returns { name, code, plain, verbatim }.
+ */
+export function classifyHwkeyError(text) {
+  const s = String(text || '');
+  const hit = (re) => re.test(s);
+  let name = 'cli_error';
+  if (hit(/CKR_USER_NOT_LOGGED_IN|rv[= ]0x101|not touched|physical touch|finger on the metal/i)) name = 'touch';
+  else if (hit(/ALREADY HOLDS A KEY/i)) name = 'populated';
+  else if (hit(/BYTE-IDENTITY PROOF FAILED|byte-match/i)) name = 'identity';
+  else if (hit(/FAIL CLOSED/i)) name = 'fail_closed';
+  else if (hit(/slot 9a is empty|no key object/i)) name = 'empty_slot';
+  else if (hit(/PROD keys dir|--i-understand-this-is-prod/i)) name = 'prod_guard';
+  else if (hit(/no token present|insert the yubikey/i)) name = 'no_key';
+  else if (hit(/no pkcs#11 module|cannot load pkcs#11|libykcs11|No module named/i)) name = 'no_module';
+  else if (hit(/no PIN/i)) name = 'no_pin';
+  const base = name === 'touch' ? { name, code: 409, plain: TOUCH_HINT } : { name, code: HWKEY_REFUSALS[name].code, plain: HWKEY_REFUSALS[name].plain };
+  return { ...base, verbatim: s.trim().slice(0, 400) }; // the CLI's words, verbatim, always shown alongside
+}
+
+/**
+ * status() output -> the view model the Hardware tab renders. Honesty tags are the POINT:
+ * rows the CLI read from the device/registry THIS run are verified (machinery check ran this
+ * session, through this launcher's child); rows that are the CLI's or the device's own claims
+ * (touch_policy_always_requested, paired_with chains) stay asserted. Trust model is stated
+ * verbatim from the CLI: any-of-N union of pinned roots, NOT M-of-N.
+ */
+export function statusModel(status) {
+  const model = { at: Date.now(), anchors: [], proofs: [], devices: [], trustModel: status && status.trust_model || null, error: (status && status.error) || null };
+  for (const a of (status && status.anchors) || []) {
+    model.anchors.push({ ...a, tag: a.registered && a.status === 'active' ? 'verified' : 'asserted',
+      note: a.status === 'active' ? 'registry read by this session\'s zephyr.hwkey run' : 'non-active anchor confers NO trust (G1)' });
+  }
+  for (const p of (status && status.proofs) || []) {
+    model.proofs.push({ ...p, paired: (p.paired_with || []).length > 0,
+      tag: p.registry_status === 'active' ? 'verified' : 'asserted',
+      note: 'proof was minted by reading the device itself' });
+  }
+  for (const k of ((status && status.detect) && status.detect.keys) || []) {
+    model.devices.push({ ...k, tag: 'verified', note: 'token list read by this session\'s run' });
+  }
+  return model;
+}
+
+/**
+ * The flow stepper the UI renders — state machine of the ceremony, pure (input: status model +
+ * last results; output: step states). Steps unlock in order; verification stays re-runnable.
+ */
+export function flowSteps(model, last) {
+  const devices = model.devices.length ? model.devices : [];
+  const populated = devices.some((d) => d.slot_9a === 'populated');
+  const proof = (model.proofs || [])[0] || null;
+  const paired = !!proof && ((proof.paired_with || []).length > 0 || proof.paired === true);
+  const registered = !!proof && proof.registry_status === 'active';
+  const dual = (model.anchors || []).filter((a) => a.status === 'active').length >= 2;
+  return [
+    { id: 'detect', label: 'Detect the key', done: devices.length > 0, detail: devices.map((d) => d.serial + ' · slot 9a ' + d.slot_9a).join(' — ') || 'no token read yet' },
+    { id: 'provision', label: 'Provision slot 9a', done: populated || !!proof, detail: proof ? 'route ' + proof.route : 'generate on the key, or import a PKCS#8 PEM' },
+    { id: 'pair', label: 'Pair the second key', done: paired, optional: true, detail: paired ? 'second key proven byte-identical' : 'optional: same PEM onto a second key, byte-identity proven or refused' },
+    { id: 'register', label: 'Register the hardware anchor', done: registered, detail: registered ? 'registry: human · hardware · active' : 'needs an on-device proof; vouched by the software root' },
+    { id: 'verify', label: 'Verify dual-anchor', done: dual, detail: dual ? 'two active roots, any-of-N' : 'status lists each pinned root with its own status' },
+    { id: 'revoke', label: 'Revoke', done: false, always: true, detail: 'anchor-trusted credential; no un-revoke' },
+  ];
+}
