@@ -29,7 +29,7 @@ import {
   composeBrief, lintPointers, watchReplies, buildConsent,
 } from './launcher-core.mjs';
 import { validateHwkey, createPinVault } from './hwkey-core.mjs';
-import { runHwkey, reapHwkeySidecars } from './hwkey-sidecar.mjs';
+import { runHwkey, reapHwkeySidecars, sweepHwkeyStrayRegistry } from './hwkey-sidecar.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
@@ -143,11 +143,19 @@ function writeLauncherKeyFile(pair) {
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let size = 0; const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > 64 * 1024) { reject(new Error('too_big')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    let size = 0; const chunks = []; let overflow = false;
+    // MAC FORGE round 2 (red-team R4): an over-cap body is a REFUSAL, not a reset. Past the cap we
+    // stop buffering and answer 413 too_big with the socket INTACT - destroying the request here
+    // turned the honest refusal into an ECONNRESET-shaped network error at the window.
+    req.on('data', (c) => { size += c.length; if (size > 64 * 1024) { if (!overflow) { overflow = true; reject(new Error('too_big')); } } else if (!overflow) chunks.push(c); });
+    req.on('end', () => { if (!overflow) resolve(Buffer.concat(chunks).toString('utf8')); });
+    req.on('error', (e) => { if (!overflow) reject(e); });
   });
+}
+const isTooBig = (e) => /too_big/.test(String((e && e.message) || e || ''));
+async function readJsonBody(req) {
+  const raw = await readBody(req); // too_big THROWS to the top-level handler: a >64KB body is 413, never 400
+  return JSON.parse(raw || '{}');
 }
 const cleanStr = (s, max = 200) => String(s ?? '').normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 
@@ -236,7 +244,7 @@ const server = http.createServer(async (req, res) => {
     // rv 0x101 touch truth outranks the PKCS#11 "not logged in" wording, always shown together.
     if (p.startsWith('/api/hwkey/') && req.method === 'POST') {
       const action = decodeURIComponent(p.slice('/api/hwkey/'.length));
-      let b = {}; try { b = JSON.parse((await readBody(req)) || '{}'); } catch { return fail(res, 400, 'bad_json', 'Body must be a JSON object.'); }
+      let b = {}; try { b = await readJsonBody(req); } catch (e) { if (isTooBig(e)) throw e; return fail(res, 400, 'bad_json', 'Body must be a JSON object.'); }
       const built = validateHwkey(action, b, { allowProd: HWKEY_ALLOW_PROD, importDir: opsFile('hwkey-imports') });
       if (built.refusal) return send(res, built.refusal.code, { error: built.refusal.name, message: built.refusal.plain, honesty: 'asserted' });
       // Amendment (a): the PIN rides only in-flight - one token per step, cleared in the finally
@@ -246,12 +254,18 @@ const server = http.createServer(async (req, res) => {
       try {
         r = await runHwkey(action, built, {
           python: HWKEY_PYTHON, zephyrDir: HWKEY_ZEPHYR, keysDir: HWKEY_KEYS_DIR, module: HWKEY_MODULE,
-          env: pinTok ? { PATH: process.env.PATH, HOME: process.env.HOME, ZEPHYR_HWKEY_PIN: pinTok.ZEPHYR_HWKEY_PIN } : undefined,
+          registryFile: opsFile('hwkey-sidecars.jsonl'), // round 2 (R1): durable spawn registry for the boot sweep
+          // Round 2 (red-team R3): the step env is ALWAYS server-built - never undefined, so the
+          // sidecar's process.env fallback is unreachable from the window and no server-only
+          // variable can ride into a ceremony child even when no PIN is in flight.
+          env: { PATH: process.env.PATH, HOME: process.env.HOME, ...(pinTok ? { ZEPHYR_HWKEY_PIN: pinTok.ZEPHYR_HWKEY_PIN } : {}) },
         });
       } finally {
         hwkeyPin.endStep();
       }
-      return send(res, r.http, r.body);
+      // Round 2 (red-team R2): the vault redacts at the response boundary - a CLI that echoes the
+      // PIN into its stderr (the verbatim rides to the window) can never carry the PIN out.
+      return send(res, r.http, hwkeyPin.redact(r.body));
     }
 
     // Public gateway (R1): present only when SEAMS_GATEWAY_URL was injected at boot; otherwise 404.
@@ -262,7 +276,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/gateway/deposits' && req.method === 'GET') return proxy(res, 'GET', '/api/deposits' + url.search, undefined, GATEWAY_URL);
       if ((p === '/gateway/emit' || p === '/gateway/consent') && req.method === 'POST') {
         const isConsent = p === '/gateway/consent';
-        let b; try { b = JSON.parse((await readBody(req)) || '{}'); } catch { return fail(res, 400, 'bad_json', 'Bad request.'); }
+        let b; try { b = await readJsonBody(req); } catch (e) { if (isTooBig(e)) throw e; return fail(res, 400, 'bad_json', 'Bad request.'); }
         const kf = K.readKeyPairFile(opsFile('node-key.json'));
         if (!kf) return fail(res, 400, 'no_key', 'The launcher holds no key yet - mint one in the Keys tab first. Nothing was sent.');
         let body = b.body && typeof b.body === 'object' ? { ...b.body } : null;
@@ -300,7 +314,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { present: true, node_key: kf.nodeKey, fingerprint: K.fingerprintOf(kf.nodeKey), registered, verified_deposits: verifiedDeposits, file: opsFile('node-key.json') });
     }
     if (p === '/agent/keys/mint' && req.method === 'POST') {
-      let b = {}; try { b = JSON.parse((await readBody(req)) || '{}'); } catch { /* {} fine */ }
+      let b = {}; try { b = await readJsonBody(req); } catch (e) { if (isTooBig(e)) throw e; /* {} fine */ }
       if (K.readKeyPairFile(opsFile('node-key.json')) && !b.replace) return fail(res, 409, 'key_exists', 'A key is already held. Rotate explicitly (replace:true) - minting over a live key without saying so is not offered.');
       const pair = K.generateKeyPair();
       writeLauncherKeyFile(pair);
@@ -314,7 +328,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(buf);
     }
     if (p === '/agent/keys/import' && req.method === 'POST') {
-      let b; try { b = JSON.parse((await readBody(req)) || '{}'); } catch { return fail(res, 400, 'bad_json', 'Bad request.'); }
+      let b; try { b = await readJsonBody(req); } catch (e) { if (isTooBig(e)) throw e; return fail(res, 400, 'bad_json', 'Bad request.'); }
       const text = typeof b.key_file === 'string' ? b.key_file : JSON.stringify(b.key ?? {});
       if (K.readKeyPairFile(opsFile('node-key.json')) && !b.replace) return fail(res, 409, 'key_exists', 'A key is already held; pass replace:true to swap deliberately.');
       // validate through the SAME parser the custody read uses: shape, base64, private/public match - or nothing lands
@@ -327,7 +341,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, node_key: kf.nodeKey, fingerprint: K.fingerprintOf(kf.nodeKey) });
     }
     if (p === '/agent/emit' && req.method === 'POST') {
-      let b; try { b = JSON.parse((await readBody(req)) || '{}'); } catch { return fail(res, 400, 'bad_json', 'Bad request.'); }
+      let b; try { b = await readJsonBody(req); } catch (e) { if (isTooBig(e)) throw e; return fail(res, 400, 'bad_json', 'Bad request.'); }
       const kf = K.readKeyPairFile(opsFile('node-key.json'));
       if (!kf) return fail(res, 400, 'no_key', 'The launcher holds no key yet - mint one in the Keys tab first. Nothing was sent.');
       const body = b.body && typeof b.body === 'object' ? { ...b.body } : null;
@@ -339,7 +353,7 @@ const server = http.createServer(async (req, res) => {
       return proxy(res, 'POST', '/api/ingest', JSON.stringify(body), NODE_ONE_URL, (st, tx, n) => recordEmission('local', body, st, tx, n));
     }
     if (p === '/agent/consent' && req.method === 'POST') {
-      let b; try { b = JSON.parse((await readBody(req)) || '{}'); } catch { return fail(res, 400, 'bad_json', 'Bad request.'); }
+      let b; try { b = await readJsonBody(req); } catch (e) { if (isTooBig(e)) throw e; return fail(res, 400, 'bad_json', 'Bad request.'); }
       const kf = K.readKeyPairFile(opsFile('node-key.json'));
       if (!kf) return fail(res, 400, 'no_key', 'The launcher holds no key yet - mint one in the Keys tab first. Nothing was sent.');
       const built = buildConsent(b.body);
@@ -358,7 +372,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { name, text: readOps(name) });
     }
     if (p === '/ops/file' && req.method === 'POST') {
-      let b; try { b = JSON.parse((await readBody(req)) || '{}'); } catch { return fail(res, 400, 'bad_json', 'Bad request.'); }
+      let b; try { b = await readJsonBody(req); } catch (e) { if (isTooBig(e)) throw e; return fail(res, 400, 'bad_json', 'Bad request.'); }
       const name = b.name;
       if (!OPS_FILES.has(name)) return fail(res, 400, 'bad_file', 'name must be one of: ' + [...OPS_FILES].join(', '));
       const text = String(b.text ?? '').slice(0, 64 * 1024);
@@ -368,7 +382,7 @@ const server = http.createServer(async (req, res) => {
 
     // agent hand-off, Route 1 (outbox) + Route 3 (copy is client-side clipboard)
     if (p === '/agent/queue' && req.method === 'POST') {
-      let b; try { b = JSON.parse((await readBody(req)) || '{}'); } catch { return fail(res, 400, 'bad_json', 'Bad request.'); }
+      let b; try { b = await readJsonBody(req); } catch (e) { if (isTooBig(e)) throw e; return fail(res, 400, 'bad_json', 'Bad request.'); }
       const items = Array.isArray(b.items) ? b.items.slice(0, 50) : [];
       const clean = items
         .map((it) => ({
@@ -438,12 +452,17 @@ const server = http.createServer(async (req, res) => {
     fail(res, 404, 'not_found', 'Not found.');
   } catch (err) {
     if (err && /too_big/.test(String(err.message || ''))) return fail(res, 413, 'too_big', 'Body over 64 KB.');
-    console.error(err); fail(res, 500, 'server_error', 'Something went wrong.');
+    console.error(hwkeyPin.redact(err)); fail(res, 500, 'server_error', 'Something went wrong.');
   }
 });
 server.listen(PORT, '127.0.0.1', () => {
   const port = (server.address() || {}).port || PORT;
   console.log(`seams-launcher listening on http://127.0.0.1:${port} (local only; node-one ${NODE_ONE_URL}; ops ${OPS_DIR}; wire pin ${WIRE_PIN})`);
+  // MAC FORGE round 2 (red-team R1, amendment (b) 'no strays'): a SIGKILLed server loses the
+  // in-memory sidecar registry, and its detached ceremony children were BUILT to survive it. The
+  // durable registry replays the sweep at boot: unreleased, past-grace entries whose ps identity
+  // still names zephyr.hwkey get kill(-pid); pid-reuse strays are spared by the identity guard.
+  try { sweepHwkeyStrayRegistry(opsFile('hwkey-sidecars.jsonl')); } catch { /* belt path; the exit sweep owns this process's children */ }
 });
 // Port hygiene: a second start on a taken port is an already-running launcher, not a crash.
 // (launch.mjs probes first; this catches the race and the bare `node server.mjs` path Erah hit today.)

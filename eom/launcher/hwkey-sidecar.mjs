@@ -15,6 +15,8 @@
 //     kill is kill(-pid) on that group — a vendor tool that left a child of its own must not
 //     survive as an orphan. Live children are registered; reapHwkeySidecars() runs the sweep
 //     (server exit / SIGINT / SIGTERM) with a pkill belt for `python -m zephyr.hwkey` strays.
+//     MAC FORGE round 2: the registry is ALSO persisted (durable jsonl, ops dir), so a SIGKILLed
+//     server - which loses the in-memory set - replays the same sweep at next boot.
 //   - Amendment (c) (panel-fold): child exit 20 is the CONSENT class — the CLI's consent copy
 //     rides VERBATIM as consent_copy, through the consent render path (hwkey-core.mjs's
 //     hwkeyResultView), NEVER laundered through the error classifier or a system-error banner.
@@ -68,6 +70,35 @@ export function reapHwkeySidecars() {
   try { spawnSync('pkill', ['-f', 'python[0-9.]* -m zephyr\\.hwkey'], { stdio: 'ignore', timeout: 5000 }); } catch { /* no pkill: the registry kill above already ran */ }
 }
 
+// MAC FORGE round 2 (red-team R1): boot-time replay of the sidecar sweep. Unreleased registry
+// entries older than the grace window get kill(-pid) - every spawn is detached into its own
+// group - but ONLY after `ps` confirms the pid's command still names zephyr.hwkey: the identity
+// guard that makes pid-reuse safe. The pkill belt stays at exit; boot replay never pkills, so
+// the Y3 boot-silence rail (a supervised child spawns nothing at boot) keeps holding.
+export function sweepHwkeyStrayRegistry(registryFile) {
+  const swept = []; const spared = [];
+  let lines;
+  try { lines = fs.readFileSync(registryFile, 'utf8').split('\n').filter(Boolean); } catch { return { swept, spared }; }
+  const open = new Map();
+  for (const l of lines) {
+    let j; try { j = JSON.parse(l); } catch { continue; }
+    if (!j || !Number.isInteger(j.pid)) continue;
+    if (j.released || j.swept) open.delete(j.pid); else open.set(j.pid, j);
+  }
+  if (open.size === 0) return { swept, spared };
+  const now = Date.now();
+  for (const [pid, rec] of open) {
+    if (now - (rec.at || 0) < 60000) { spared.push(pid); continue; } // young = another live session's step, not ours
+    let cmd = '';
+    try { cmd = String(spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 2000 }).stdout || ''); } catch { /* gone */ }
+    if (!/zephyr\.hwkey/.test(cmd)) { spared.push(pid); continue; }
+    try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+    swept.push(pid);
+    try { fs.appendFileSync(registryFile, JSON.stringify({ pid, swept: true, at: now }) + '\n'); } catch { /* belt path */ }
+  }
+  return { swept, spared };
+}
+
 export function resolveZephyr(opts = {}) {
   const cands = [opts.zephyrDir, ...ZEPHYR_CANDIDATES].filter(Boolean);
   return cands.find((d) => fs.existsSync(path.join(d, 'zephyr', 'hwkey.py'))) || null;
@@ -107,7 +138,13 @@ export function runHwkey(action, built, opts = {}) {
     const pid = child.pid;
     if (Number.isInteger(pid)) liveSidecars.add(pid);
     let out = ''; let err = ''; let settled = false;
-    const forget = () => liveSidecars.delete(pid);
+    // MAC FORGE round 2 (R1): the in-memory liveSidecars set dies with a SIGKILLed server; each
+    // spawn is ALSO appended to a durable registry (ops dir) and released on exit, so the next
+    // boot can replay the sweep. A registry failure never fails the ceremony.
+    const regFile = opts.registryFile || null;
+    const regLine = (obj) => { if (!regFile) return; try { fs.appendFileSync(regFile, JSON.stringify(obj) + '\n'); } catch { /* belt path */ } };
+    if (Number.isInteger(pid)) regLine({ pid, action, at: Date.now() });
+    const forget = () => { liveSidecars.delete(pid); regLine({ pid, released: true }); };
     const to = setTimeout(() => {
       if (settled) return;
       settled = true;

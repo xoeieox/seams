@@ -299,11 +299,12 @@ test('PIN lifecycle: server clears the PIN when a step ends - retained only in-f
     assert.deepEqual(vault.state(), { adopted: true, inFlight: false }, 'between steps nothing is in flight');
     assert.ok(!JSON.stringify(vault).includes(PIN), 'the vault never serializes the PIN');
     const tok = vault.beginStep();
-    assert.equal(tok && tok.ZEPHYR_HWKEY_PIN, PIN, 'the step token carries the PIN');
+    const tokPin = tok && tok.ZEPHYR_HWKEY_PIN;
+    assert.equal(tokPin, PIN, 'the step token carries the PIN (single read: the token is read-once)');
     assert.equal(vault.state().inFlight, true, 'the PIN is retained in-flight only');
     const r = await runHwkey('detect', validateHwkey('detect', {}, OPTS), {
       python, zephyrDir: dir, keysDir: path.join(dir, 'keys'),
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, ZEPHYR_HWKEY_PIN: tok.ZEPHYR_HWKEY_PIN },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, ZEPHYR_HWKEY_PIN: tokPin },
     });
     assert.equal(r.http, 200, 'shim detect must exit 0: ' + JSON.stringify(r.body));
     assert.ok(await waitFile(path.join(dir, 'envdump.json'), 3000), 'shim never recorded the child env');
@@ -326,6 +327,106 @@ test('PIN lifecycle: server clears the PIN when a step ends - retained only in-f
   } finally {
     delete process.env.ZEPHYR_HWKEY_PIN;
     delete process.env.AWS_SECRET;
+    vault.endStep();
+  }
+});
+
+// ---------- ROUND 2 (MAC FORGE red-team remediation 2026-11-10): R2 + R3 ----------
+// The two amendment-(a) holes the red-team council proved: (1) a step WITHOUT an in-flight PIN
+// hands the sidecar `undefined`, so the allowlist fallback reads the SERVER's process.env - any
+// server-only variable rides into a ceremony child; (2) verbatim CLI stderr rides to the window
+// unredacted - a CLI echoing the PIN into its error output puts the PIN in a response body.
+test('the PIN never rides a response, and ceremony children get a server-built env (R2+R3)', async () => {
+  const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seams-r2r3-'));
+  const zdir = path.join(baseDir, 'zephyr-root');
+  fs.mkdirSync(path.join(zdir, 'zephyr'), { recursive: true });
+  fs.writeFileSync(path.join(zdir, 'zephyr', 'hwkey.py'), '# fake vendor package\n');
+  const shim = path.join(baseDir, 'fakepy-leak.mjs');
+  fs.writeFileSync(shim, '#!/usr/bin/env node\nprocess.stderr.write("auth failed; the env PIN was [" + (process.env.ZEPHYR_HWKEY_PIN || "none") + "]");\nprocess.exit(1);\n');
+  fs.chmodSync(shim, 0o755);
+  const PIN2 = 'canary-7731-do-not-leak';
+  const LOG = path.join(baseDir, 'spawns.jsonl'); fs.writeFileSync(LOG, '');
+  const REC = path.join(baseDir, 'recorder.cjs');
+  fs.writeFileSync(REC, [
+    "const cp = require('node:child_process');",
+    "const fsx = require('node:fs');",
+    "const LOGP = process.env.SEAMS_Y3_LOG;",
+    "const KEYS = (process.env.SEAMS_Y3_ENVKEYS || '').split(',').filter(Boolean);",
+    "const oSp = cp.spawn, oSpS = cp.spawnSync;",
+    "const pickEnv = (opts) => { if (!opts || !opts.env) return undefined; const o = {}; for (const k of KEYS) if (typeof opts.env[k] === 'string') o[k] = opts.env[k]; return Object.keys(o).length ? o : undefined; };",
+    "const rec = (kind, cmd, args, opts) => { try { fsx.appendFileSync(LOGP, JSON.stringify({ kind, pid: process.pid, cmd: String(cmd), args: (args || []).map(String), env: pickEnv(opts) }) + '\\n'); } catch { } };",
+    "cp.spawn = function (cmd, args, opts) { rec('spawn', cmd, args, opts); return oSp.apply(cp, arguments); };",
+    "cp.spawnSync = function (cmd, args, opts) { rec('spawnSync', cmd, args, opts); return oSpS.apply(cp, arguments); };",
+  ].join('\n'));
+  const mkEnv = (tag, extra) => {
+    const opsDir = path.join(baseDir, 'ops-' + tag); fs.mkdirSync(opsDir, { recursive: true });
+    fs.mkdirSync(path.join(baseDir, 'keys'), { recursive: true });
+    return {
+      PORT: '0', OPS_DIR: opsDir, NODE_ONE_PORT: '0',
+      SEAMS_HWKEY_PYTHON: shim, SEAMS_HWKEY_ZEPHYR: zdir, SEAMS_HWKEY_KEYS_DIR: path.join(baseDir, 'keys'),
+      SEAMS_Y3_LOG: LOG, SEAMS_Y3_ENVKEYS: 'SEAMS_R2_MARKER,ZEPHYR_HWKEY_PIN',
+      NODE_OPTIONS: (process.env.NODE_OPTIONS ? process.env.NODE_OPTIONS + ' ' : '') + '--require ' + REC,
+      SEAMS_R2_MARKER: 'mk-9f2c-server-side-only',
+      ...extra,
+    };
+  };
+  const shimEvents = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean).filter((e) => String(e.cmd).includes('fakepy-leak'));
+  // (A) NO PIN at boot: the step env must STILL be server-built - a server-only marker never rides
+  const sA = serve(LAUNCHER, mkEnv('a', {}));
+  try {
+    const base = await sA.url;
+    await jfetch(base + '/api/hwkey/detect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {});
+    const evs = shimEvents();
+    assert.ok(evs.length >= 1, 'the detect step spawned the shim at all');
+    for (const e of evs) assert.ok(!(e.env && 'SEAMS_R2_MARKER' in e.env), 'R3: the ceremony child env is server-BUILT, never inherited: a server-only marker rode into the child');
+  } finally { await killed(sA.proc); }
+  // (B) PIN adopted: explicit env carries the PIN; the CLI that ECHOES the PIN in stderr can
+  // never surface it in the response body (the vault redacts at the response boundary).
+  const sB = serve(LAUNCHER, mkEnv('b', { ZEPHYR_HWKEY_PIN: PIN2 }));
+  try {
+    const base = await sB.url;
+    const r0 = await jfetch(base + '/api/hwkey/detect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.ok(!String(r0.raw).includes(PIN2), 'R2: the PIN never appears in the response body: ' + String(r0.raw).slice(0, 300));
+    assert.match(String(r0.raw), /redacted-hwkey-pin/, 'the echoed PIN was cut at the response boundary, visibly');
+    const evs = shimEvents();
+    const last = evs[evs.length - 1];
+    assert.ok(last && last.env && last.env.ZEPHYR_HWKEY_PIN === PIN2, 'R3: the ceremony child gets the PIN through an explicit server-built env');
+    assert.ok(!(last.env && 'SEAMS_R2_MARKER' in last.env), 'R3: the marker stays server-side even on a PIN step');
+  } finally { await killed(sB.proc); }
+});
+
+test('PIN vault hardening (R3): read-once tokens, refcounted in-flight steps, idle sweep, deep redaction', async () => {
+  const PIN3 = 'unit-pin-vvvvvvvv';
+  process.env.ZEPHYR_HWKEY_PIN = PIN3;
+  const vault = createPinVault();
+  try {
+    assert.equal(vault.adoptedFromEnv(), true);
+    assert.ok(!('ZEPHYR_HWKEY_PIN' in process.env), 'adoption clears the environment');
+    const t1 = vault.beginStep();
+    const t2 = vault.beginStep(); // concurrent step: refcounted, both in flight
+    assert.equal(t1 && t1.ZEPHYR_HWKEY_PIN, PIN3, 'first read hands the value to the spawn site');
+    assert.equal(t1.ZEPHYR_HWKEY_PIN, undefined, 'read-once: a token never hands the value twice');
+    vault.endStep(); // closes the OLDEST open step only
+    assert.equal(vault.state().inFlight, true, 'refcounted: a second live step keeps the slot in-flight');
+    assert.equal(t2 && t2.ZEPHYR_HWKEY_PIN, PIN3, 'the concurrent step still gets its one read');
+    vault.endStep();
+    assert.equal(vault.state().inFlight, false, 'the last step end clears in-flight');
+    const t3 = vault.beginStep({ ttlMs: 30 }); // a step that never ends
+    assert.equal(t3 && t3.ZEPHYR_HWKEY_PIN, PIN3);
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(vault.state().inFlight, false, 'the idle sweeper closes a forgotten step');
+    assert.equal(t3.ZEPHYR_HWKEY_PIN, undefined, 'a swept token is dead');
+    process.env.ZEPHYR_HWKEY_PIN = PIN3; // late stray copy on the server env
+    vault.endStep();
+    assert.ok(!('ZEPHYR_HWKEY_PIN' in process.env), 'stray env copy swept at step end');
+    const payload = { plain: 'cli said ' + PIN3 + ' back', list: ['x', { deep: PIN3 }], n: 7, nested: { deep: 'tail ' + PIN3 + ' tail', keep: 'clean' } };
+    const cutBody = vault.redact(payload);
+    assert.ok(!JSON.stringify(cutBody).includes(PIN3), 'R2: redaction is DEEP - nested strings everywhere are cut');
+    assert.ok(JSON.stringify(payload).includes(PIN3), 'redact clones; it never mutates the original');
+    assert.match(JSON.stringify(cutBody), /redacted-hwkey-pin/);
+    assert.ok(!JSON.stringify(vault).includes(PIN3), 'introspection never carries the value, redaction or not');
+  } finally {
+    delete process.env.ZEPHYR_HWKEY_PIN;
     vault.endStep();
   }
 });

@@ -264,10 +264,17 @@ export function flowSteps(model, last) {
 // of this layer: no fs, no child_process; the closure is the only holder and it never serializes.
 export const HWKEY_PIN_ENV = 'ZEPHYR_HWKEY_PIN';
 
-export function createPinVault() {
+export function createPinVault(opts = {}) {
   let secret = null;
   let adopted = false;
-  let token = null; // the ONLY in-flight holder while a step runs
+  const IDLE_MS = Math.max(10, Number(opts.idleMs || process.env.SEAMS_HWKEY_PIN_IDLE_MS || 120000));
+  const flights = []; // the refcount IS this array; each flight owns exactly one read-once token
+  const closeFlight = (f) => {
+    if (f.done) return;
+    f.done = true; f.spent = true; f.value = null;
+    if (f.timer) { clearTimeout(f.timer); f.timer = null; }
+    delete process.env[HWKEY_PIN_ENV]; // wherever a step closes, a late env copy is swept with it
+  };
   return {
     adoptedFromEnv() {
       const v = process.env[HWKEY_PIN_ENV];
@@ -275,16 +282,48 @@ export function createPinVault() {
       delete process.env[HWKEY_PIN_ENV];
       return adopted;
     },
-    beginStep() {
+    beginStep(step = {}) {
       if (secret === null) return null;
-      token = { value: secret };
-      return { [HWKEY_PIN_ENV]: token.value };
+      const now = Date.now();
+      for (let i = flights.length - 1; i >= 0; i--) { // idle sweep: a forgotten step dies on its TTL
+        if (now - flights[i].born >= flights[i].ttlMs) { closeFlight(flights[i]); flights.splice(i, 1); }
+      }
+      const f = { born: now, ttlMs: Math.max(10, Number(step.ttlMs) || IDLE_MS), value: secret, done: false, spent: false, timer: null };
+      f.timer = setTimeout(() => { closeFlight(f); const i = flights.indexOf(f); if (i >= 0) flights.splice(i, 1); }, f.ttlMs + 5);
+      if (f.timer.unref) f.timer.unref();
+      flights.push(f);
+      // MAC FORGE round 2 (red-team R3): READ-ONCE token - the value leaves the flight exactly once
+      // (the single spawn-site read); every later read sees undefined. Round 2 also made the vault
+      // REFCOUNTED: concurrent steps each carry their own token and endStep() closes the OLDEST
+      // open step only - one step ending must never blindside another still running. 'Retain only
+      // in-flight' bounds visibility and replication (env, tokens, children); the vault keeps the
+      // PIN privately for the lifetime of the ceremony - it is the holder, never a leak surface.
+      return { get [HWKEY_PIN_ENV]() { if (f.done || f.spent) return undefined; f.spent = true; const v = f.value; f.value = null; return v; } };
     },
     endStep() {
-      token = null;
+      const f = flights.find((x) => !x.done); // refcounted: close the oldest open step only
+      if (f) { closeFlight(f); const i = flights.indexOf(f); if (i >= 0) flights.splice(i, 1); }
       delete process.env[HWKEY_PIN_ENV]; // belt: clear-on-step-end is unconditional
     },
-    state() { return { adopted, inFlight: token !== null }; }, // introspection, never the value
-    toJSON() { return { adopted, inFlight: token !== null }; },
+    // R2 (red-team): the vault redacts at the server's RESPONSE boundary. A CLI echoing the PIN
+    // into its stderr - which the honest vocabulary carries VERBATIM to the window - can never
+    // carry the PIN out. Deep clone, never mutate the original; redaction outlives every step:
+    // the vault never forgets the value, it only ever stops HANDING it out.
+    redact(data) {
+      if (secret === null) return data;
+      const cut = (s) => s.split(secret).join('[redacted-hwkey-pin]');
+      const walk = (v, depth) => {
+        if (typeof v === 'string') return cut(v);
+        if (v instanceof Error) return cut(String(v.stack || v.message || v));
+        if (v === null || typeof v !== 'object' || depth >= 12) return v;
+        if (Array.isArray(v)) return v.map((x) => walk(x, depth + 1));
+        const o = {};
+        for (const [k, val] of Object.entries(v)) o[walk(k, depth + 1)] = walk(val, depth + 1);
+        return o;
+      };
+      return walk(data, 0);
+    },
+    state() { return { adopted, inFlight: flights.some((f) => !f.done) }; }, // introspection, never the value
+    toJSON() { return { adopted, inFlight: flights.some((f) => !f.done) }; },
   };
 }

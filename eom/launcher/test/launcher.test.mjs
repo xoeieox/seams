@@ -1133,3 +1133,61 @@ test('Y3 sibling-spawn absence: the launch.mjs spawn site yields exactly the two
     fs.rmSync(rec.dir, { recursive: true, force: true });
   }
 });
+
+// ---------- ROUND 2 (MAC FORGE red-team remediation 2026-11-10): R1 + R4 ----------
+// R1: the amendment-(b) registry is in-memory only, so a SIGKILLed launcher loses it and the
+//     DETACHED ceremony children (built to survive the parent) survive as strays. The registry
+//     must persist and boot must replay the kill(-pid) sweep, bounded by a ps identity guard.
+test('no strays survive a crashed launcher (R1): the sidecar registry persists and boot replays the kill(-pgid) sweep', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seams-r1-'));
+  const strayScript = path.join(dir, 'zephyr.hwkey.stray.mjs'); // argv NAMES zephyr.hwkey: the identity guard must recognize it
+  fs.writeFileSync(strayScript, 'setTimeout(() => {}, 120000);\n');
+  const stray = spawn(process.execPath, [strayScript], { detached: true, stdio: 'ignore' });
+  const decoy = spawn('/bin/sleep', ['120'], { detached: true, stdio: 'ignore' }); // stale registry line, WRONG identity: must be spared
+  stray.unref(); decoy.unref();
+  const regFile = path.join(dir, 'hwkey-sidecars.jsonl');
+  const old = Date.now() - 120000; // past the boot-sweep grace window
+  fs.appendFileSync(regFile, JSON.stringify({ pid: stray.pid, action: 'provision', at: old }) + '\n');
+  fs.appendFileSync(regFile, JSON.stringify({ pid: decoy.pid, action: 'pair', at: old }) + '\n');
+  const s = spawn(process.execPath, [LAUNCHER], { env: { ...process.env, PORT: '0', OPS_DIR: dir, NODE_ONE_PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = ''; s.stdout.on('data', (c) => { out += c; }); s.stderr.on('data', (c) => { out += c; });
+  try {
+    const dl = Date.now() + 8000;
+    while (!/listening on http:\/\/127\.0\.0\.1/.test(out) && Date.now() < dl) await new Promise((r) => setTimeout(r, 50));
+    assert.match(out, /listening on http:\/\/127\.0\.0\.1:\d+/, 'launcher booted: ' + out.slice(0, 300));
+    const gone = async (pid) => { const d2 = Date.now() + 5000; while (Date.now() < d2) { try { process.kill(pid, 0); } catch { return true; } await new Promise((r) => setTimeout(r, 100)); } try { process.kill(pid, 0); return false; } catch { return true; } };
+    assert.ok(await gone(stray.pid), 'the unreleased registry entry was group-killed at boot (persistent-registry replay)');
+    let decoyAlive = true; try { process.kill(decoy.pid, 0); } catch { decoyAlive = false; }
+    assert.ok(decoyAlive, 'identity guard: a stale line naming a non-zephyr pid is SPARED (pid-reuse safety)');
+    const tail = fs.readFileSync(regFile, 'utf8');
+    assert.ok(new RegExp('"pid":\\s*' + stray.pid + '[^\\n]*"swept":true').test(tail), 'the sweep is recorded append-only');
+  } finally {
+    try { process.kill(stray.pid, 'SIGKILL'); } catch { /* dead = proof */ }
+    try { process.kill(decoy.pid, 'SIGKILL'); } catch { /* reaped */ }
+    try { s.kill('SIGKILL'); } catch { /* reaped */ }
+  }
+});
+
+// R4: an over-cap body currently destroys the socket - the window sees ECONNRESET, not a refusal.
+test('over-cap bodies get a clean 413 JSON, never a reset socket (R4)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seams-r4-'));
+  const s = spawn(process.execPath, [LAUNCHER], { env: { ...process.env, PORT: '0', OPS_DIR: dir, NODE_ONE_PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = ''; s.stdout.on('data', (c) => { out += c; }); s.stderr.on('data', (c) => { out += c; });
+  try {
+    const dl = Date.now() + 8000;
+    while (!/listening on http:\/\/127\.0\.0\.1/.test(out) && Date.now() < dl) await new Promise((r) => setTimeout(r, 50));
+    const m = out.match(/listening on (http:\/\/127\.0\.0\.1:\d+)/);
+    assert.ok(m, 'launcher booted: ' + out.slice(0, 300));
+    const big = JSON.stringify({ note: 'x'.repeat(70 * 1024) });
+    let st = 0; let body = null; let err = null;
+    try {
+      const r0 = await fetch(m[1] + '/api/hwkey/detect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: big });
+      st = r0.status; const rawTxt = await r0.text(); try { body = JSON.parse(rawTxt); } catch { /* non-json below */ }
+    } catch (e) { err = e; }
+    assert.ok(!err, 'an over-cap POST must get an HTTP answer, not a socket reset: ' + (err && (err.name + ' ' + err.message)));
+    assert.equal(st, 413);
+    assert.ok(body && body.error === 'too_big', 'clean too_big JSON at the window: ' + JSON.stringify(body));
+    const h = await fetch(m[1] + '/health');
+    assert.equal(h.status, 200, 'the connection path stays usable after the refusal');
+  } finally { try { s.kill('SIGKILL'); } catch { /* reaped */ } }
+});
