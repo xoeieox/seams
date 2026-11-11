@@ -28,7 +28,7 @@ test('actions are a closed set; unknown refuses before anything spawns', () => {
 
 function validBody(a) {
   return {
-    detect: {}, status: {},
+    detect: {}, status: {}, mint: { serial: '28604731' },
     provision: { serial: '28604731', route: 'generate' },
     pair: { serial: '28604731', import_file: 'ceremony.pem', expect_pubkey_hex: HEX64 },
     register: { pubkey_hex: HEX64, agent_id: 'operator-hw', software_root_key_file: 'software-root.pem' },
@@ -82,6 +82,14 @@ test('the touch truth OUTRANKS everything, including the PKCS#11 wording that li
   const t2 = classifyHwkeyError('User login failed (CKR_USER_NOT_LOGGED_IN)');
   assert.equal(t2.name, 'touch', '0x101-family text must render as touch, never as a wrong-PIN story');
   assert.equal(classifyHwkeyError('no PIN available: set ZEPHYR_HWKEY_PIN or type at prompt').name, 'no_pin');
+  // 2026-11-10 cold-key staging: a refused PIN must NEVER borrow the touch banner (3-strike
+  // truth); the honest verdicts classify to their own named classes, rendered inconclusive.
+  assert.equal(classifyHwkeyError('PKCS#11 call failed: rv=0x000000A0 (C_Login — check the PIN; a missing TOUCH surfaces here as rv 0x101 on some applets)').name, 'pin_failed');
+  assert.equal(classifyHwkeyError('GENERATED, UNPROVEN: the key verb succeeded but the fresh-process read back nothing').name, 'generated_unproven');
+  assert.equal(classifyHwkeyError('the module refuses CKA_VALUE and CKA_EC_POINT on the public-key object — the view is attrs-blind; FAIL CLOSED').name, 'attrs_blind');
+  assert.equal(hwkeyResultView({ error: 'generated_unproven', plain: 'x' }).kind, 'inconclusive');
+  assert.equal(hwkeyResultView({ ok: true, trusted: false, detail: 'no root anchor is configured' }).kind, 'inconclusive');
+  assert.equal(hwkeyResultView({ ok: true, trusted: true }).kind, 'ok');
   assert.equal(classifyHwkeyError('slot 9a ALREADY HOLDS A KEY — refusing to overwrite').name, 'populated');
   assert.equal(classifyHwkeyError('BYTE-IDENTITY PROOF FAILED: device is not the expected key').name, 'identity');
   assert.equal(classifyHwkeyError('FAIL CLOSED: expected pubkey mismatch').name, 'fail_closed');
@@ -112,21 +120,29 @@ test('status model tags provenance honestly', () => {
   assert.equal(statusModel({ error: 'no pkcs11 module' }).error, 'no pkcs11 module');
 });
 
-test('flow gates: steps unlock in order; verify stays re-runnable; revoke always available', () => {
+test('flow gates: steps unlock in order; mint gates the proof; verify stays re-runnable; revoke always available', () => {
   const empty = flowSteps({ anchors: [], proofs: [], devices: [] }, {});
   assert.equal(empty[0].done, false);
   assert.equal(empty[1].done, false);
   const detected = flowSteps({ anchors: [], proofs: [], devices: [{ serial: '1', slot_9a: 'empty' }] }, {});
   assert.equal(detected[0].done, true);
   assert.equal(detected[1].done, false);
+  // 2026-11-10 cold-key truth: key-no-cert means the KEY IS THERE (amber, not red):
+  // provision is done-equivalent, mint is the honest next gate. Re-provision would be refused.
+  const noCert = flowSteps({ anchors: [], proofs: [], devices: [{ serial: '1', slot_9a: 'key-no-cert' }] }, {});
+  assert.equal(noCert[1].done, true);
+  assert.equal(noCert[2].done, false);
   const prov = flowSteps({ anchors: [], proofs: [], devices: [{ serial: '1', slot_9a: 'populated' }] }, {});
   assert.equal(prov[1].done, true);
+  assert.equal(prov[2].done, false); // populated but unproven: the mint gate is open
+  const minted = flowSteps({ anchors: [], proofs: [{ registry_status: 'unregistered', paired_with: [] }], devices: [{ slot_9a: 'populated' }] }, {});
+  assert.equal(minted[2].done, true);
   const reged = flowSteps({ anchors: [{ status: 'active' }], proofs: [{ registry_status: 'active', paired_with: ['2'] }], devices: [{ slot_9a: 'populated' }] }, {});
-  assert.equal(reged[2].done, true);  assert.equal(reged[3].done, true);
-  assert.equal(reged[4].done, false); // one active root is not dual
+  assert.equal(reged[3].done, true);  assert.equal(reged[4].done, true);
+  assert.equal(reged[5].done, false); // one active root is not dual
   const dual = flowSteps({ anchors: [{ status: 'active' }, { status: 'active' }], proofs: [{ registry_status: 'active', paired_with: [] }], devices: [{ slot_9a: 'populated' }] }, {});
-  assert.equal(dual[4].done, true);
-  assert.equal(dual[5].always, true); // revoke is never a gated step you can lose access to
+  assert.equal(dual[5].done, true);
+  assert.equal(dual[6].always, true); // revoke is never a gated step you can lose access to
 });
 
 // ---------- MANDATORY PANEL AMENDMENTS (fixer brief seams-launcher-hwkey-ui-v0, 2026-11-09) ----------
@@ -208,7 +224,7 @@ test('env allowlist: sidecar spawn carries ONLY PATH/HOME/ZEPHYR_HWKEY_PIN/ZEPHY
     for (const k of Object.keys(dump)) assert.ok(CHILD_ENV_ALLOWLIST.includes(k) || PLATFORM_INJECTED.includes(k), 'foreign env key reached the child: ' + k);
     assert.equal(dump.ZEPHYR_HWKEY_PIN, '4711', 'the PIN must reach the ceremony child via env (never argv)');
     assert.equal(dump.ZEPHYR_PKCS11_MODULE, '/lib/fake-ykcs11.so');
-    assert.deepEqual(CHILD_ENV_ALLOWLIST.slice().sort(), ['HOME', 'PATH', 'ZEPHYR_HWKEY_PIN', 'ZEPHYR_PKCS11_MODULE'].sort());
+    assert.deepEqual(CHILD_ENV_ALLOWLIST.slice().sort(), ['HOME', 'PATH', 'ZEPHYR_HWKEY_PIN', 'ZEPHYR_PKCS11_MODULE', 'ZEPHYR_HUMAN_ROOT_ANCHOR', 'ZEPHYR_HUMAN_ROOT_ANCHORS'].sort());
     // structural rail: the spawn site itself must never spread process.env
     const src = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'hwkey-sidecar.mjs'), 'utf8');
     assert.ok(!src.includes('...process.env'), 'sidecar source spreads process.env');

@@ -17,7 +17,11 @@
 //   - the PROD keys dir is refused UNLESS both gates hold (body.i_understand_this_is_prod === true
 //     AND server env SEAMS_HWKEY_ALLOW_PROD=1) — the keymint.py:52 _prod_guard_blocks precedent,
 //     enforced at the launcher edge before anything spawns. Dry-run is the default and the norm.
-export const HWKEY_ACTIONS = ['detect', 'provision', 'pair', 'register', 'verify', 'status', 'revoke'];
+export const HWKEY_ACTIONS = ['detect', 'provision', 'mint', 'pair', 'register', 'verify', 'status', 'revoke'];
+// 'mint' = mint-proof-9a (2026-11-10 cold-key staging): the honest recovery verb for
+// GENERATED-UNPROVEN / key-no-cert / attrs-blind — fresh-process card read, certificate
+// materialization only, NEVER a key write. readback-9a stays INTERNAL to the CLI (hidden
+// subparser, prod-guard-exempt): never exposed through this edge.
 export const PROVISION_ROUTES = ['generate', 'import'];
 export const REVOKE_REASONS = ['rotated', 'retired', 'compromised'];
 
@@ -52,6 +56,12 @@ export const HWKEY_REFUSALS = {
   hwkey_timeout: { code: 504, plain: 'The step timed out (the key was likely never touched). A vendor operation may still be in flight — re-read Detect before re-running. Nothing was retried.' },
   hwkey_unavailable: { code: 503, plain: 'The ceremony sidecar could not start on this host. Nothing was modified.' },
   consent_required: { code: 403, plain: 'The ceremony CLI stopped for consent. Its words are shown verbatim below — read them, then re-run only with the agreement the tool names. Nothing was written.' },
+  pin_failed: { code: 403, plain: 'The card REFUSED THE PIN. HARD STOP: exactly one attempt was made and this launcher never auto-retries a PIN. A YubiKey PIV PIN blocks permanently after 3 cumulative wrong tries. Do NOT re-run to retry: verify the PIN at its source first; if the PIN is blocked, recovery is a PUK reset — not another guess.' },
+  generated_unproven: { code: 409, plain: 'GENERATED, UNPROVEN — the honest state is INCONCLUSIVE, not failed: the device key was created but this run could not read it back. Do NOT re-provision (it would be refused anyway): run the MINT step, which re-reads the card in a fresh process and mints the proof WITHOUT any key write.' },
+  attrs_blind: { code: 409, plain: 'The PKCS#11 module is ATTRS-BLIND on this card class: it refuses every public-material attribute on the slot-9a object. Not an empty slot, not a key failure — the cert-carrier route (the MINT step) reads the pubkey from the slot certificate instead. Nothing was written.' },
+  key_no_cert: { code: 409, plain: 'The piv layer sees a key in slot 9a while PKCS#11 shows no certificate for it (key-no-cert). The key is there; the certificate is missing: run the MINT step — it materializes the certificate and writes NO key. Nothing was written.' },
+  cert_already_present: { code: 409, plain: 'The slot-9a certificate is already present — nothing needed writing. This is the honest end-state of the cert-carrier route, not an error.' },
+  anchor_unpinned: { code: 409, plain: 'The registry read succeeded but no software-root anchor is pinned for this run (trusted:false), so nothing can be trusted. Boot the launcher through ~/.zephyr/launcher-with-pin.sh — it exports ZEPHYR_HUMAN_ROOT_ANCHOR for the ceremony children. Nothing was written.' },
 };
 
 // amendment (c), panel-fold 2026-11-09: the CLI's CONSENT exit code. It is a result CLASS, decided
@@ -72,8 +82,19 @@ export function hwkeyResultView(body) {
   if (bd.error === 'consent_required') {
     return { kind: 'consent', name: 'consent_required', copy: String(bd.consent_copy || ''), verbatim: String(bd.consent_copy || '') };
   }
+  const INCONCLUSIVE = ['generated_unproven', 'attrs_blind', 'key_no_cert', 'cert_already_present', 'touch', 'anchor_unpinned'];
+  // 2026-11-10 cold-key staging: honest device/registry STATES with a named recovery — never
+  // the red error banner, never green. pin_failed is deliberately NOT here: a refused PIN is a
+  // hard stop (3-strike PIV lockout) and must read as an error that dares no re-run.
+  if (bd.error && INCONCLUSIVE.includes(String(bd.error))) {
+    return { kind: 'inconclusive', name: String(bd.error), copy: String(bd.plain || bd.message || ''), verbatim: String(bd.verbatim || '') };
+  }
   if (bd.error) {
     return { kind: 'error', name: String(bd.error), copy: String(bd.plain || bd.message || ''), verbatim: String(bd.verbatim || '') };
+  }
+  // rc-0 honest states: verify completed but the chain is NOT trusted -> amber, not green.
+  if (bd.ok === true && bd.trusted === false) {
+    return { kind: 'inconclusive', name: 'anchor_unpinned', copy: String(bd.detail || 'verify: trusted:false — no root anchor is pinned for this run; boot the launcher via ~/.zephyr/launcher-with-pin.sh and re-verify'), verbatim: String(bd.detail || '') };
   }
   return { kind: 'ok', name: null, copy: '', verbatim: '' };
 }
@@ -124,6 +145,17 @@ export function validateHwkey(action, body = {}, opts = {}) {
         return refusal('bad_json'); // generate cannot carry a file
       }
       return withProd({ argv, timeoutMs: 45000 }, body, opts); // touch latency lives here
+    }
+
+    case 'mint': {
+      // mint-proof-9a (2026-11-10 cold-key staging): the recovery verb. Re-reads the card key
+      // in a FRESH process and mints the proof; the ONLY piv write it may perform is
+      // certificate materialization — it NEVER writes a key and refuses FAIL CLOSED on mismatch.
+      // readback-9a (its internal reader child) stays hidden behind the CLI.
+      const allowed = ['serial', 'i_understand_this_is_prod'];
+      if (!onlyKeys(body, allowed)) return refusal('bad_json');
+      if (!RE.serial.test(body.serial)) return refusal('bad_serial');
+      return withProd({ argv: ['mint-proof-9a', '--serial', body.serial], timeoutMs: 45000 }, body, opts);
     }
 
     case 'pair': {
@@ -197,7 +229,18 @@ export function classifyHwkeyError(text) {
   const s = String(text || '');
   const hit = (re) => re.test(s);
   let name = 'cli_error';
-  if (hit(/CKR_USER_NOT_LOGGED_IN|rv[= ]0x101|not touched|physical touch|finger on the metal/i)) name = 'touch';
+  // 2026-11-10 cold-key staging — the wrong-PIN truth must outrank the touch heuristic. The
+  // CLI C_Login refusal carries 'rv 0x101' in its DETAIL on EVERY login failure, so a genuinely
+  // wrong PIN previously classified as 'touch' — an invitation to re-run into the 3-strike PIV
+  // PIN lockout. The rv hex is the machine truth: wrong/invalid PIN = the rv 0xA0..0xA2 family;
+  // missing touch = 0x101 / the CLI's own TOUCH_HINT wording.
+  if (hit(/CKR_PIN_INCORRECT|CKR_PIN_INVALID|CKR_PIN_LOCKED|CKR_PIN_BLOCKED|rv[= ]0*x?0*(?:[Aa]0|[Aa]1|[Aa]2)\b|pin (incorrect|blocked|locked)|tries? (remaining|left)/i)) name = 'pin_failed';
+  else if (hit(/GENERATED, UNPROVEN/i)) name = 'generated_unproven';
+  else if (hit(/attrs.?blind/i)) name = 'attrs_blind';
+  else if (hit(/certificate-already-present|certificate is already present/i)) name = 'cert_already_present';
+  else if (hit(/key-no-cert|no slot-9A certificate|slot-9A certificate is missing/i)) name = 'key_no_cert';
+  else if (hit(/no root anchor is configured|root anchor.{0,40}pin/i)) name = 'anchor_unpinned';
+  else if (hit(/CKR_USER_NOT_LOGGED_IN|rv[= ]0x101|not touched|physical touch|finger on the metal/i)) name = 'touch';
   else if (hit(/ALREADY HOLDS A KEY/i)) name = 'populated';
   else if (hit(/BYTE-IDENTITY PROOF FAILED|byte-match/i)) name = 'identity';
   else if (hit(/FAIL CLOSED/i)) name = 'fail_closed';
@@ -241,13 +284,15 @@ export function statusModel(status) {
 export function flowSteps(model, last) {
   const devices = model.devices.length ? model.devices : [];
   const populated = devices.some((d) => d.slot_9a === 'populated');
+  const keyNoCert = devices.some((d) => d.slot_9a === 'key-no-cert');
   const proof = (model.proofs || [])[0] || null;
   const paired = !!proof && ((proof.paired_with || []).length > 0 || proof.paired === true);
   const registered = !!proof && proof.registry_status === 'active';
   const dual = (model.anchors || []).filter((a) => a.status === 'active').length >= 2;
   return [
     { id: 'detect', label: 'Detect the key', done: devices.length > 0, detail: devices.map((d) => d.serial + ' · slot 9a ' + d.slot_9a).join(' — ') || 'no token read yet' },
-    { id: 'provision', label: 'Provision slot 9a', done: populated || !!proof, detail: proof ? 'route ' + proof.route : 'generate on the key, or import a PKCS#8 PEM' },
+    { id: 'provision', label: 'Provision slot 9a', done: populated || keyNoCert || !!proof, detail: keyNoCert && !proof ? 'key present, certificate MISSING (key-no-cert) — do NOT re-provision: use the mint step' : proof ? 'route ' + proof.route : 'generate on the key, or import a PKCS#8 PEM' },
+    { id: 'mint', label: 'Mint the on-device proof', done: !!proof, detail: proof ? 'proof on file · registry ' + (proof.registry_status || 'unregistered') : 'mint-proof-9a: fresh-process card read; cert materialization only, NEVER a key write — the recovery for GENERATED-UNPROVEN / key-no-cert / attrs-blind' },
     { id: 'pair', label: 'Pair the second key', done: paired, optional: true, detail: paired ? 'second key proven byte-identical' : 'optional: same PEM onto a second key, byte-identity proven or refused' },
     { id: 'register', label: 'Register the hardware anchor', done: registered, detail: registered ? 'registry: human · hardware · active' : 'needs an on-device proof; vouched by the software root' },
     { id: 'verify', label: 'Verify dual-anchor', done: dual, detail: dual ? 'two active roots, any-of-N' : 'status lists each pinned root with its own status' },

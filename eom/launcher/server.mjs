@@ -258,7 +258,15 @@ const server = http.createServer(async (req, res) => {
           // Round 2 (red-team R3): the step env is ALWAYS server-built - never undefined, so the
           // sidecar's process.env fallback is unreachable from the window and no server-only
           // variable can ride into a ceremony child even when no PIN is in flight.
-          env: { PATH: process.env.PATH, HOME: process.env.HOME, ...(pinTok ? { ZEPHYR_HWKEY_PIN: pinTok.ZEPHYR_HWKEY_PIN } : {}) },
+          env: {
+            PATH: process.env.PATH, HOME: process.env.HOME,
+            ...(pinTok ? { ZEPHYR_HWKEY_PIN: pinTok.ZEPHYR_HWKEY_PIN } : {}),
+            // The pinned root-anchor ids ride the server-built env too (public ids, not
+            // secrets; the sidecar allowlist lets them through — without them the CLI verify
+            // answers trusted:false 'no root anchor is configured', 2026-11-10 ground truth):
+            ...(process.env.ZEPHYR_HUMAN_ROOT_ANCHOR ? { ZEPHYR_HUMAN_ROOT_ANCHOR: process.env.ZEPHYR_HUMAN_ROOT_ANCHOR } : {}),
+            ...(process.env.ZEPHYR_HUMAN_ROOT_ANCHORS ? { ZEPHYR_HUMAN_ROOT_ANCHORS: process.env.ZEPHYR_HUMAN_ROOT_ANCHORS } : {}),
+          },
         });
       } finally {
         hwkeyPin.endStep();
@@ -458,6 +466,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, '127.0.0.1', () => {
   const port = (server.address() || {}).port || PORT;
   console.log(`seams-launcher listening on http://127.0.0.1:${port} (local only; node-one ${NODE_ONE_URL}; ops ${OPS_DIR}; wire pin ${WIRE_PIN})`);
+  console.log('hwkey lane: zephyr=' + (HWKEY_ZEPHYR || 'auto') + ' python=' + HWKEY_PYTHON + ' keys-dir=' + HWKEY_KEYS_DIR + ' pin=' + (hwkeyPin.state().adopted ? 'adopted' : 'MISSING') + ' root-anchor=' + (process.env.ZEPHYR_HUMAN_ROOT_ANCHOR || process.env.ZEPHYR_HUMAN_ROOT_ANCHORS || 'UNPINNED (verify cannot reach trusted:true)') + ' prod-gate=' + (HWKEY_ALLOW_PROD ? 'ALLOWED' : 'off'));
   // MAC FORGE round 2 (red-team R1, amendment (b) 'no strays'): a SIGKILLed server loses the
   // in-memory sidecar registry, and its detached ceremony children were BUILT to survive it. The
   // durable registry replays the sweep at boot: unreleased, past-grace entries whose ps identity
