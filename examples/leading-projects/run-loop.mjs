@@ -16,6 +16,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
 import { render } from './render.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -23,7 +24,7 @@ const tree = path.resolve(here, '../..');
 const { signBody, readKeyPairFile } = await import(path.join(tree, 'eom/node-one/attributed-text/keys.mjs'));
 const { render: _r } = { render: render }; // (keeps import list honest)
 
-const DATA_ROOT = process.env.SEAMS_DATA_DIR || path.join(process.env.HOME || '/home/jellyfish', 'seams-data');
+const DATA_ROOT = process.env.SEAMS_DATA_DIR || path.join(process.env.HOME || os.homedir(), 'seams-data');
 const KEYS_DIR = process.env.SEAMS_TEST_KEYS || path.join(DATA_ROOT, 'test-keys');
 const WIRE = 'seams-wire/0.3-draft', FORMAT = 'seams-attribution-log/0-eom.2';
 const FORBIDDEN_PORTS = [8080, 8081, 30000, 4173];
@@ -76,7 +77,9 @@ const bodies = JSON.parse(fs.readFileSync(path.join(here, 'fixtures/bodies.json'
 const privOf = (alias) => {
   const af = path.join(KEYS_DIR, alias + '.alias.json');
   let rec = null; try { rec = JSON.parse(fs.readFileSync(af, 'utf8')); } catch {}
-  const pair = rec && rec.key_file ? readKeyPairFile(rec.key_file) : null;
+  // relative key_file values resolve against DATA_ROOT (portable fixtures); absolute accepted unchanged
+  const kf = rec && rec.key_file ? (path.isAbsolute(rec.key_file) ? rec.key_file : path.resolve(DATA_ROOT, rec.key_file)) : null;
+  const pair = kf ? readKeyPairFile(kf) : null;
   if (!pair) throw new Error('missing test key for ' + alias + ' (run make-fixtures.mjs first; TEST KEYS ONLY, lives in ' + KEYS_DIR + ')');
   return pair.privB64;
 };

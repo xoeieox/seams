@@ -10,12 +10,13 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tree = path.resolve(here, '../..');
 const { generateKeyPair, writeKeyPairFile, readKeyPairFile, signBody } = await import(path.join(tree, 'eom/node-one/attributed-text/keys.mjs'));
 
-const DATA_ROOT = process.env.SEAMS_DATA_DIR || path.join(process.env.HOME || '/home/jellyfish', 'seams-data');
+const DATA_ROOT = process.env.SEAMS_DATA_DIR || path.join(process.env.HOME || os.homedir(), 'seams-data');
 const KEYS_DIR = process.env.SEAMS_TEST_KEYS || path.join(DATA_ROOT, 'test-keys');
 const FIX_DIR = path.join(here, 'fixtures');
 const BOOT = path.join(DATA_ROOT, 'fixture-boot', new Date().toISOString().replace(/[:.]/g, '-'));
@@ -153,7 +154,11 @@ console.log('export entries:', x.entries.length);
 fs.mkdirSync(FIX_DIR, { recursive: true });
 fs.writeFileSync(path.join(FIX_DIR, 'corpus-clean.json'), JSON.stringify(x, null, 2) + '\n');
 fs.writeFileSync(path.join(FIX_DIR, 'bodies.json'), JSON.stringify(bodies, null, 2) + '\n');
-fs.writeFileSync(path.join(FIX_DIR, 'keys.json'), JSON.stringify(Object.fromEntries(NAMES.map((n) => [n, { node_key: keys[n].nodeKey, key_file: KEYS_DIR + '/' + keyFiles[n] }])), null, 2) + '\n');
+// key_file values are RELATIVE to DATA_ROOT (portable fixture; no host-home strings in the tracked
+// corpus). Readers (run-loop.mjs privOf) resolve relative values against DATA_ROOT and accept
+// absolute values unchanged - naive readers against old absolute fixtures keep working.
+const relKeysDir = path.relative(DATA_ROOT, KEYS_DIR);
+fs.writeFileSync(path.join(FIX_DIR, 'keys.json'), JSON.stringify(Object.fromEntries(NAMES.map((n) => [n, { node_key: keys[n].nodeKey, key_file: (relKeysDir ? relKeysDir + '/' : '') + keyFiles[n] }])), null, 2) + '\n');
 
 // ---- adversarial post-processing (offline only; a live gateway can NEVER produce these) ----
 const adv = JSON.parse(JSON.stringify(x));

@@ -1,7 +1,7 @@
-# CLAUDE.md - seams (staged for bind-time placement at /data/git/seams-working/CLAUDE.md)
+# CLAUDE.md - seams (staged for bind-time placement at <canonical-git-root>/seams-working/CLAUDE.md)
 
 ## What this repo is
-Seams - the EoM node-one product surface and its launcher. Canonical bare repo: /data/git/seams.git; working clone: /data/git/seams-working. Launcher lives at eom/launcher: node server (server.mjs, zero-deps by convention), browser bundle (public/app.js), pure validation cores (hwkey-core.mjs, browser-safe, shared by UI/server/tests), one Python-spawn site (hwkey-sidecar.mjs), npm test battery (test/*.test.mjs).
+Seams - the EoM node-one product surface and its launcher. Canonical bare repo: <canonical-git-root>/seams.git; working clone: <canonical-git-root>/seams-working. Launcher lives at eom/launcher: node server (server.mjs, zero-deps by convention), browser bundle (public/app.js), pure validation cores (hwkey-core.mjs, browser-safe, shared by UI/server/tests), one Python-spawn site (hwkey-sidecar.mjs), npm test battery (test/*.test.mjs).
 
 ## Invariants (hardware-key surface, rulings 2026-11-09)
 - The launcher drives the YubiKey PIV slot-9a custody ceremony via the zephyr hwkey CLI (`python -m zephyr.hwkey`, --json). The launcher NEVER generates keys, NEVER computes custody hashes, NEVER stores the PIN between ceremony steps, and shows the operator raw/verbatim CLI output beside its own interpretation.
@@ -13,7 +13,7 @@ Seams - the EoM node-one product surface and its launcher. Canonical bare repo: 
 - Launcher version stays 0.1.0 until the first GitHub release on xoeieox/seams.
 
 ## Pipeline contract
-PM is not a worker: code reaches main via worker -> PR -> review -> procedural-merge landing (Y1 author evidence, Y2 independent verifier on a different seat, Y3 logged battery vs baseline, anchor tag before land, ledger line to /room/systems/merge-ledger.jsonl, outcome announce). Branch names: lapis/<tid>/<desc> for shaped dispatches. CLI contract with zephyr (pinned): hw_signer.py --require-touch/--serial, hwkey.py --json, exit codes 0/2/4.
+PM is not a worker: code reaches main via worker -> PR -> review -> procedural-merge landing (Y1 author evidence, Y2 independent verifier on a different seat, Y3 logged battery vs baseline, anchor tag before land, ledger line to <canonical-room>/systems/merge-ledger.jsonl, outcome announce). Branch names: lapis/<tid>/<desc> for shaped dispatches. CLI contract with zephyr (pinned): hw_signer.py --require-touch/--serial, hwkey.py --json, exit codes 0/2/4.
 
 ## Tests
 npm test from eom/launcher must be green before any PR (current baseline claim: 53/53 - re-measure, never restate the claim). UI-touch-sensitive rows need Playwright only when explicitly asked for.

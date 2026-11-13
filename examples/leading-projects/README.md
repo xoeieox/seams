@@ -44,14 +44,14 @@ Visuals are free; claims are accountable.
 
 ```bash
 # fixtures (mints test keys on first run, reuses deterministically after):
-cd /home/jellyfish/seams/examples/leading-projects && node make-fixtures.mjs
+cd <internal-home>/seams/examples/leading-projects && node make-fixtures.mjs
 # offline vectors (kit's declared runner for kit/vectors/weaver.json):
-cd /home/jellyfish/seams && node --test --test-concurrency=1 examples/leading-projects/test/weaver.test.mjs
+cd <internal-home>/seams && node --test --test-concurrency=1 examples/leading-projects/test/weaver.test.mjs
 # live loop (boot:replay:wv-05/06/07:board:assert:teardown — all 35 assertions print PASS/FAIL):
-cd /home/jellyfish/seams/examples/leading-projects && node run-loop.mjs
+cd <internal-home>/seams/examples/leading-projects && node run-loop.mjs
 # baselines:
 seams node-test && seams launcher-test && seams e2e
-cd /home/jellyfish/seams/kit && python3 battle.py selftest   # 131/131 + DEFERRED line
+cd <internal-home>/seams/kit && python3 battle.py selftest   # 131/131 + DEFERRED line
 # manifest re-pin after ANY tracked change (prints "MANIFEST.sha256: N entries"):
-cd /home/jellyfish/seams && git add <changed-tracked-files> && bash scripts/regen-manifest.sh
+cd <internal-home>/seams && git add <changed-tracked-files> && bash scripts/regen-manifest.sh
 ```

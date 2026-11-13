@@ -1,6 +1,6 @@
 # MAC FORGE — seams hwkey launcher gap-closure (2026-11-10)
 
-Lane: pinned `flashnext/Qwen3.8-Flash-Next-NVFP4-SSD-Stream` (local, GW :30000), engine flash-next — never rerouted.
+Lane: pinned `flashnext/Qwen3.8-Flash-Next-NVFP4-SSD-Stream` (local, GW :30000), engine <model-family> — never rerouted.
 Machine: MacBook paired node 50225c87…, via exec host=node (Mac approval gate never blocked). Primary machine used throughout — no GW-clone fallback.
 Branch: `lapis/seams-launcher-hwkey-ui-v1-mac`, cut from tip `3e82582` (merged lineage: fixer 79f06b4 + CLAUDE.md T0). No merges; nothing pushed to eom-node-one or canonical; no deletions.
 
@@ -10,9 +10,9 @@ Branch: `lapis/seams-launcher-hwkey-ui-v1-mac`, cut from tip `3e82582` (merged l
 
 ## Setup (exact commands, on the Mac)
 ```
-mkdir -p /Users/erhei/Projects/Lapis && git clone ssh://jellyfish@100.100.52.102/data/git/seams.git /Users/erhei/Projects/Lapis/seams
-cd /Users/erhei/Projects/Lapis/seams
-git remote add lapis http://100.100.52.102:3000/lapis/seams.git
+mkdir -p /Users/<internal-user>/Projects/Lapis && git clone ssh://<internal-host><canonical-git-root>/seams.git /Users/<internal-user>/Projects/Lapis/seams
+cd /Users/<internal-user>/Projects/Lapis/seams
+git remote add lapis http://<internal-host>:3000/lapis/seams.git
 git fetch lapis                       # brings lapis/lapis/seams-launcher-hwkey-ui-v0/local
 git checkout -B lapis/seams-launcher-hwkey-ui-v1-mac 3e82582
 ```
@@ -58,7 +58,7 @@ These are battery-side tolerance fixes in the two battery test files (owned surf
 `server.mjs hwkey-core.mjs hwkey-sidecar.mjs launch.mjs test/launcher.test.mjs test/hwkey-core.test.mjs` — all clean.
 
 ## Ship
-Pushed `lapis/seams-launcher-hwkey-ui-v1-mac` to forgejo remote `lapis` (http://100.100.52.102:3000/lapis/seams.git). Head sha: see announce line. Landing stays with pm's merge chain; nothing merged here.
+Pushed `lapis/seams-launcher-hwkey-ui-v1-mac` to forgejo remote `lapis` (http://<internal-host>:3000/lapis/seams.git). Head sha: see announce line. Landing stays with pm's merge chain; nothing merged here.
 
 ## Named gaps
 None material. One interpretation pinned here: the amendment (a) clause says the server clears the PIN when a step ends and retains only in-flight — implemented as private-vault custody (boot adoption out of process.env, per-step in-flight token, unconditional clear at step end incl. late env copies). The PIN is not wiped from the vault between steps of the same server run (the seven-step ceremony would otherwise need an env re-export per step); the ceremony-lifetime vault copy is the single holder, never serialized, and dies with the process.
