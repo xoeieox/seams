@@ -244,8 +244,13 @@ def cmd_selftest(args):
     bad_total = 0
     for which in targets:
         total = failed = skipped = oracle_hits = 0
+        deferred = {}
         for sname, suite in suites.items():
             for case in suite["cases"]:
+                if "request" not in case:  # render-level vector: kit cannot execute it; the suite
+                    n_prev = deferred.get(sname, (0,))[0]  # declares its runner in vectors/*.json
+                    deferred[sname] = (n_prev + 1, suite.get("runner"), suite.get("live_runner"))
+                    continue
                 if case["request"].get("algorithm") == "recursive-passthrough-draft" and which == "helper":
                     skipped += 1  # stand-in only draft (U5)
                     continue
@@ -269,6 +274,9 @@ def cmd_selftest(args):
         print(f"{which}: {total - failed}/{total} vectors pass"
               + (f", {skipped} stand-in-only skipped" if skipped else "")
               + f"; oracles flagged {oracle_hits} vector exchange(s)")
+        for sname, (n, runner, live) in deferred.items():
+            print(f"{which}: {sname} DEFERRED {n} render-level vector(s) to declared runner "
+                  f"{runner} (offline) / {live} (live-gated) - never counted as pass here")
         bad_total += failed
     return 1 if bad_total else 0
 
@@ -307,6 +315,8 @@ def cmd_fuzz(args):
         if args.suite and sname not in args.suite:
             continue
         for case in suite["cases"]:
+            if "request" not in case:  # render-level vector (declared runner elsewhere): no wire request to fuzz
+                continue
             if case["request"].get("algorithm") == "recursive-passthrough-draft" and CFG["target"] == "helper":
                 continue
             t = ctx = None

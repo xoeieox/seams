@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "node": "node-one",
+  "wire": "seams-wire/0.3-draft",
+  "format": "seams-attribution-log/0-eom.2",
+  "gate": {
+    "kinds": [
+      "node-key",
+      "session-log"
+    ],
+    "maps": {
+      "text": "session-log",
+      "page": "session-log"
+    },
+    "on_unknown": "refuse (unknown_kind), never accept-and-map-silently"
+  },
+  "signing": "ed25519: body.sig (base64) over the canonical body minus sig (REQ-SIGN, eom/endpoint-surface/requirements.yaml); verified-at-gate only; a bad sig refuses (bad_signature), never deposits",
+  "limits": {
+    "max_text": 8000,
+    "max_name": 40,
+    "max_body_bytes": 65536
+  },
+  "idempotence": "keyed on payload hash of the canonical emit body; replays ack the original receipt",
+  "integrity": "QUARANTINED (export refuses until operator review)"
+}

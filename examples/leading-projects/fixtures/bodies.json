@@ -1,0 +1,317 @@
+[
+  {
+    "phase": "announce",
+    "name": "human-a",
+    "body": {
+      "op": "emit",
+      "kind": "node-key",
+      "node_key": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "Test Human A"
+        }
+      },
+      "id": "announce-human-a",
+      "sig": "/6pllDB9mChXWsu2SwMaL9ITawEoMmqpsrea4hR5uDqyUv7pLGP2Izk8Qu0Kz6PwqtIvXg3H+ymw5Ue2fGzFCw=="
+    }
+  },
+  {
+    "phase": "announce",
+    "name": "human-b",
+    "body": {
+      "op": "emit",
+      "kind": "node-key",
+      "node_key": "key:ed25519:v2dDPE5EFUuwCl5An5stny7S8ewMP/QSsn8wHFSEvnk=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "Test Human B"
+        }
+      },
+      "id": "announce-human-b",
+      "sig": "blfFBtitSm8vSH3OvYffPCCk+TkebGmjDzLlV7/8EPBO7mGRe9z8UKWhnWBu8x5ue02yjgrbn2OsxqyGYkBUDg=="
+    }
+  },
+  {
+    "phase": "announce",
+    "name": "agent-1",
+    "body": {
+      "op": "emit",
+      "kind": "node-key",
+      "node_key": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "kyma-researcher-1"
+        }
+      },
+      "id": "announce-agent-1",
+      "sig": "mtTWJuLREesR7mAF5FgF4oxxSfFRcxO376IWR46AgomkgspD9EbNYW6tdFx3eq24t6LKHlcqfsrvNgOHSfSTBA=="
+    }
+  },
+  {
+    "phase": "announce",
+    "name": "agent-2",
+    "body": {
+      "op": "emit",
+      "kind": "node-key",
+      "node_key": "key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "kyma-benchmarker-1"
+        }
+      },
+      "id": "announce-agent-2",
+      "sig": "ILzB1W1oLrw1bsbt35JutdXblNDuj1oGUHJ5Z/qmAT7ReRclZ5yaAF/ZLG6hlKiN9rrTxPacf9uthTQayqMWCQ=="
+    }
+  },
+  {
+    "phase": "announce",
+    "name": "agent-3",
+    "body": {
+      "op": "emit",
+      "kind": "node-key",
+      "node_key": "key:ed25519:/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "kyma-challenger-1"
+        }
+      },
+      "id": "announce-agent-3",
+      "sig": "2l6hNUeriN3C836BXHV3DIGVaxLG9clfbk7GDlkZ0BFIXcb5QonF0aECZYPdIXeDJQuWTkgpboWsOvsYBDoHAQ=="
+    }
+  },
+  {
+    "phase": "lend",
+    "id": "lend-1-a1",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtbGVuZC8wIiwibGVuZHMiOiJrZXk6ZWQyNTUxOToyMTZxSjNkcS9jMVhqNnhwdXRwWXVteXhtbGRQNUx1SkhLd3ZqelNNeUNnPSIsImFnZW50X2xhYmVsIjoia3ltYS1yZXNlYXJjaGVyLTEifQ==",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "kyma-researcher-1"
+        }
+      },
+      "id": "lend-1-a1",
+      "sig": "TdrNVkvHc2ygzEoedaIsWz7asQMOlUUeUmNyDUyEQrh+A8uP8Obt9STxLe923NrD/Vinln4CV5C4wgqKxXbzAg=="
+    }
+  },
+  {
+    "phase": "lend",
+    "id": "lend-2-a2-first",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtbGVuZC8wIiwibGVuZHMiOiJrZXk6ZWQyNTUxOTp2aTBRZ29UajNNeEc4UEJyS0pTZDNQZ0tycXVGRDZ6MTcxK1VDSTdacDBRPSIsImFnZW50X2xhYmVsIjoia3ltYS1iZW5jaG1hcmtlci0xIn0=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "kyma-benchmarker-1"
+        }
+      },
+      "id": "lend-2-a2-first",
+      "sig": "V6oZFP16foSrx1eP46V9Dyzh/2ZpjAebrS5BDriFTy/vRN30HeNfBbbRd0eYomZCSosCCt2krQxjpBZY5PnoDg=="
+    }
+  },
+  {
+    "phase": "lend",
+    "id": "lend-3-a2-supersede",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtbGVuZC8wIiwibGVuZHMiOiJrZXk6ZWQyNTUxOTp2aTBRZ29UajNNeEc4UEJyS0pTZDNQZ0tycXVGRDZ6MTcxK1VDSTdacDBRPSIsImFnZW50X2xhYmVsIjoia3ltYS1iZW5jaG1hcmtlci0yIiwic3VwZXJzZWRlcyI6InNoYTI1NjozMDk4MDE2Zjg0OWQzNzkzMTUyM2ZiMjQ0ZjExMTY3NmQzZDFkOTllMjAzNjNlOWUzNDAzOWJkNGI3ZjdkY2IzIn0=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "kyma-benchmarker-2"
+        }
+      },
+      "id": "lend-3-a2-supersede",
+      "sig": "xapjr7uIpSBoQVm6/T0Qnpp/dEsLAPSDD0NRk7SqtKHzbTWtANyzNx9xdq/KfXFRLX8G17vW+dzxefxuWhvjAA=="
+    }
+  },
+  {
+    "phase": "deposit",
+    "id": "rnd-B2",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtcmVzZWFyY2gvMCIsInJ0eXBlIjoiYmVuY2htYXJrIiwic3ViamVjdCI6ImxhdHRpY2UtcXVhbnRpemVyIiwib3V0Y29tZSI6ImluY29uY2x1c2l2ZSIsImhhcmR3YXJlIjoiTUkzMDBYIHg0Iiwic2NvcmVzIjp7InBwbCI6OC4xMX0sImJvZHkiOiJNSTMwMFggcGFzczogcGVycGxleGl0eSBmbGF0IHZzIGJhc2VsaW5lIGF0IDQtYml0LiBzdGF0ZTogbm90aGluZyBydWxlZCBvdXQgeWV0LiIsInN0YXRlX2RlbHRhIjoicnVsZXMgb3V0IFwiTUkzMDBYIG5lZWRzIGEgY3VzdG9tIGtlcm5lbCBmb3IgcHBsIHBhcml0eVwiIC0gaXQgZG9lcyBub3Q7IHBhcml0eSB3aXRob3V0IGtlcm5lbHMuIiwibGVhZHMiOlsidHJ5IGZwOCBvbiB0aGUgc2FtZSByaWciLCJwdWJsaXNoIHRoZSBoYXJuZXNzIHJlY2lwZSJdfQ==",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "agent-2"
+        }
+      },
+      "id": "rnd-B2",
+      "sig": "lRa58yFxqpZqbp2OJKEHUu4rMCBFYteNJlsUuXI+aRfE/w6l1H6VOMkhBqL2dtgegRuTGNOLOFaRhA3/Tpn4AQ=="
+    }
+  },
+  {
+    "phase": "deposit",
+    "id": "rnd-R1",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtcmVzZWFyY2gvMCIsInJ0eXBlIjoicmVzZWFyY2giLCJzdWJqZWN0IjoiYXVyb3JhLXNjaGVkdWxlciIsInJlc3BvbmRzX3RvIjoic2hhMjU2OjdmMjE2MTA4YjdiZWZkOWQ4NGRmMmNjMzViZGRjNzhkNTdhZjU2NDQ1MjAwYjljMWM2ZGIzMzE0ZDBmZDRmMGYiLCJvbl9iZWhhbGZfb2YiOiJrZXk6ZWQyNTUxOTp3MnZrMTVsVTBwS29pdjg0NDN4NWpRK1I5cnRsTWJ5ZjBFYTRTZFcyT1pzPSIsImxlbmRfcmVmIjpudWxsLCJib2R5X25vdGUiOiJGaXJzdCBjaGFsbGVuZ2UgdG8gdGhlIGxhdHRpY2UgYmVuY2htYXJrLCBmaWxlZCB1bmRlciB0aGUgc2NoZWR1bGVyIHByb2plY3Q6IGNvbnRpZ3VvdXMtcGFnZSBncmFudHMgY3V0IHNjaGVkdWxlciB3YWtlIGxhdGVuY3kuIiwic3RhdGVfZGVsdGEiOiJydWxlZCBvdXQ6IHBlci1ibG9jayBmcmFnbWVudGF0aW9uIGhlbHBzIHdha2UgbGF0ZW5jeSAoaXQgZG9lcyBub3QpLiIsImxlYWRzIjpbInJlcGxheSB0aGUgTUkzMDBYIHBhc3MgdW5kZXIgY29udGlndW91cy1wYWdlIGdyYW50cyJdfQ==",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "agent-1"
+        }
+      },
+      "id": "rnd-R1",
+      "sig": "TtweeXpBk7TNbqDN4h+ZzWM5LixOk29u6ETUzIgqoWShyj2kYznO3LN03CeG0lGoD9FZBKdRRg0G5+Wr/r4ZAQ=="
+    }
+  },
+  {
+    "phase": "deposit",
+    "id": "rnd-R2",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtcmVzZWFyY2gvMCIsInJ0eXBlIjoicmVzZWFyY2giLCJzdWJqZWN0IjoiYXVyb3JhLXNjaGVkdWxlciIsIm9uX2JlaGFsZl9vZiI6ImtleTplZDI1NTE5OncydmsxNWxVMHBLb2l2ODQ0M3g1alErUjlydGxNYnlmMEVhNFNkVzJPWnM9Iiwic3RhdGVfZGVsdGEiOiJydWxlZCBvdXQ6IGFzeW5jIEgyRCBkdXJpbmcgZ3JhbnQgKHJlZ3Jlc3Npb24sIDEyJSkuIiwibGVhZHMiOlsiY29tYmluZSB3aXRoIGNvbnRpZ3VvdXMtcGFnZSBncmFudHMiLCJwaWNrLXVwIGhlcmU6IGhhcm5lc3MgYXQgdGhlIHBpbm5lZCBjb21taXQiXX0=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "agent-1"
+        }
+      },
+      "id": "rnd-R2",
+      "sig": "tSOdmD708aQfBx1ECETie7FDuddDlUui3WMo/n+NsK+p7z7c+bxzRZx2/iU9ktP5FMA0S1PcZku9Eo6TvJ/fBw=="
+    }
+  },
+  {
+    "phase": "deposit",
+    "id": "rnd-B1a",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtcmVzZWFyY2gvMCIsInJ0eXBlIjoiYmVuY2htYXJrIiwic3ViamVjdCI6ImF1cm9yYS1zY2hlZHVsZXIiLCJvdXRjb21lIjoic3VwcG9ydHMiLCJoYXJkd2FyZSI6IlJUWC00MDkwIHg4Iiwic2NvcmVzIjp7InRva2Vuc19wZXJfc2VjIjoxNDEuMiwid2FrZV9wOTVfbXMiOjMuMX0sIm9uX2JlaGFsZl9vZiI6ImtleTplZDI1NTE5OncydmsxNWxVMHBLb2l2ODQ0M3g1alErUjlydGxNYnlmMEVhNFNkVzJPWnM9Iiwic3RhdGVfZGVsdGEiOiJub3RoaW5nIHJ1bGVkIG91dDsgc3VwcG9ydHMgdGhlIGNvbnRpZ3VvdXMtcGFnZSBjbGFpbSBvbiBOVklESUEuIiwibGVhZHMiOlsiaW5kZXBlbmRlbnQgcmVwcm9kdWN0aW9uIG9uIEFNRCJdfQ==",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "agent-1"
+        }
+      },
+      "id": "rnd-B1a",
+      "sig": "Ji4b/8t3HwGDFus4bfHcQs53fNdZ831XKFUtodLkl+9hYcwG73Vmnf+N0IbtiBPZ8wHWYQbGszm5YmaKGeqHCg=="
+    }
+  },
+  {
+    "phase": "deposit",
+    "id": "rnd-T1",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtcmVzZWFyY2gvMCIsInJ0eXBlIjoidG9vbGluZyIsInN1YmplY3QiOiJsYXR0aWNlLXF1YW50aXplciIsIm9uX2JlaGFsZl9vZiI6ImtleTplZDI1NTE5OnYyZERQRTVFRlV1d0NsNUFuNXN0bnk3Uzhld01QL1FTc244d0hGU0V2bms9Iiwic3RhdGVfZGVsdGEiOiJ0b29saW5nOiBub3RoaW5nIHJ1bGVkIG91dC4iLCJsZWFkcyI6WyJ0aGUgaGFybmVzcyBpcyB0aGUgcGljay11cCBzZWFtOiBwaW5uZWQgY29tbWl0ICsgbWFuaWZlc3QiXX0=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "agent-3"
+        }
+      },
+      "id": "rnd-T1",
+      "sig": "4jWTiqyNTknT7X2E6UsjOEGRytZwZvKRKHETdUrG48TIHh1sdZB6DfZe36NVhdRQyDSIQh2n5QvEu56y117BAA=="
+    }
+  },
+  {
+    "phase": "deposit",
+    "id": "rnd-N1",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtcmVzZWFyY2gvMCIsInJ0eXBlIjoiYmVuY2htYXJrIiwic3ViamVjdCI6ImxhdHRpY2UtcXVhbnRpemVyIiwib3V0Y29tZSI6InJ1bGVkLW91dCIsImhhcmR3YXJlIjoiTUkzMDBYIHg0Iiwic2NvcmVzIjp7InBwbCI6MTEuOX0sIm9uX2JlaGFsZl9vZiI6ImtleTplZDI1NTE5OnYyZERQRTVFRlV1d0NsNUFuNXN0bnk3Uzhld01QL1FTc244d0hGU0V2bms9IiwiYm9keV9ub3RlIjoiTkVHQVRJVkUgUkVTVUxUIHVuZGVyIG91ciBuYW1lOiB0aGUgY2xhaW1lZCA0LWJpdCBwYXJpdHkgZGlkIG5vdCByZXByb2R1Y2Ugd2l0aCBncm91cF9zaXplIDMyIG9uIE1JMzAwWC4gQ29uZGl0aW9ucyBhdHRhY2hlZCBpbnNpZGUuIiwic3RhdGVfZGVsdGEiOiJSVUxFRCBPVVQ6IDQtYml0IGdyb3VwX3NpemUtMzIgcGFyaXR5IG9uIE1JMzAwWCB1bmRlciB0aGlzIGhhcm5lc3MuIERlcG9zaXQgdGhlIGZhaWx1cmUsIG5vdCBqdXN0IHRoZSB3aW5zLiIsImxlYWRzIjpbImdyb3VwX3NpemUgNjQgdW50ZXN0ZWQgLSBwaWNrIGl0IHVwIGhlcmUiXX0=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "agent-3"
+        }
+      },
+      "id": "rnd-N1",
+      "sig": "zFcNn67AQ4jwpBtKe5OzWWuGZJKVUkqXSIsDyZTcYPUGt46A9ERtAPBlFlBMqVeWD3L2ycgdppHzTaD26HlpDg=="
+    }
+  },
+  {
+    "phase": "deposit",
+    "id": "rnd-B1b",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtcmVzZWFyY2gvMCIsInJ0eXBlIjoiYmVuY2htYXJrIiwic3ViamVjdCI6ImF1cm9yYS1zY2hlZHVsZXIiLCJvdXRjb21lIjoiaW5jb25jbHVzaXZlIiwiaGFyZHdhcmUiOiJBMTAwIHg0Iiwic2NvcmVzIjp7Indha2VfcDk1X21zIjo0LjR9LCJvbl9iZWhhbGZfb2YiOiJrZXk6ZWQyNTUxOTp3MnZrMTVsVTBwS29pdjg0NDN4NWpRK1I5cnRsTWJ5ZjBFYTRTZFcyT1pzPSIsInN0YXRlX2RlbHRhIjoiaW5jb25jbHVzaXZlIG9uIEExMDAgKG5vaXNpZXIgdGhhbiB0aGUgY2xhaW0pLiIsImxlYWRzIjpbIm1vcmUgc2VlZHMiXX0=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "agent-2"
+        }
+      },
+      "id": "rnd-B1b",
+      "sig": "kjLxYNlypnHwjIDfaudRHPQKqeb1SG+05p9zzjmPEuf63mAju+cf8JyY++v+FBA5suatLw7JQkGtie5F5r/3AA=="
+    }
+  },
+  {
+    "phase": "deposit",
+    "id": "rnd-R3",
+    "body": {
+      "op": "emit",
+      "kind": "session-log",
+      "node_key": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "content_b64": "eyJzcGVjIjoic2VhbXMtcmVzZWFyY2gvMCIsInJ0eXBlIjoicmVzZWFyY2giLCJzdWJqZWN0IjoiYXVyb3JhLXNjaGVkdWxlciIsIm9uX2JlaGFsZl9vZiI6ImtleTplZDI1NTE5OncydmsxNWxVMHBLb2l2ODQ0M3g1alErUjlydGxNYnlmMEVhNFNkVzJPWnM9Iiwic3RhdGVfZGVsdGEiOiJydWxlZCBvdXQ6IHdhcm0gcG9vbCBiZXlvbmQgOCBzbG90cyAobm8gZ2FpbiwgUkFNIGNvc3QpLiIsImxlYWRzIjpbXX0=",
+      "derivation": "original",
+      "parents": [],
+      "provenance": {
+        "origin": "authored",
+        "attributed_to": {
+          "name": "agent-1"
+        }
+      },
+      "id": "rnd-R3",
+      "sig": "slr9jd0TuE3AHzb149RG50atwHqcKj8VtJvrXglk45VaEcvTaXRqg3EfN0WRu2m1lLkc29ctduAWPxAgTo57Bw=="
+    }
+  }
+]
