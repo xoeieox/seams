@@ -45,7 +45,10 @@ const ZEPHYR_CANDIDATES = [
 // Amendment (a): the ceremony child's env, closed set. PATH/HOME let the interpreter boot;
 // ZEPHYR_HWKEY_PIN / ZEPHYR_PKCS11_MODULE are exactly the names the CLI reads from the
 // environment (leg-1 contract). Anything else the server happens to carry stays with the server.
-export const CHILD_ENV_ALLOWLIST = ['PATH', 'HOME', 'ZEPHYR_HWKEY_PIN', 'ZEPHYR_PKCS11_MODULE'];
+// ZEPHYR_HUMAN_ROOT_ANCHOR / _ANCHORS (registry.py) are the pinned software-root anchor IDS —
+// public registry facts, not secrets (2026-11-10 hot-key ground truth: without them every
+// ceremony child answers 'no root anchor is configured' and verify can never reach trusted:true).
+export const CHILD_ENV_ALLOWLIST = ['PATH', 'HOME', 'ZEPHYR_HWKEY_PIN', 'ZEPHYR_PKCS11_MODULE', 'ZEPHYR_HUMAN_ROOT_ANCHOR', 'ZEPHYR_HUMAN_ROOT_ANCHORS'];
 
 export function childEnv(srcEnv) {
   const src = srcEnv && typeof srcEnv === 'object' ? srcEnv : process.env;
