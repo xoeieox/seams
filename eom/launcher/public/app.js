@@ -1,6 +1,6 @@
 // Seams Launcher - the window. Zero deps, vanilla ESM. The launcher is the minimal HUMAN client:
 // a tall corner window (2a), Manage + Agent modes, NO chat surface. Agents are workers, never the
-// destination. EoM build leg 2026-10-26 (eom-node-one), built from the Claude Design handoff
+// destination. EoM build leg 2026-10-26 (eom-node-one), built from the agent-design handoff (originally the Claude Design handoff, 2026-10-26)
 // (canonical copy: ../design-handoff-2026-10-26/), direction B "quiet utility", motion: none.
 //
 // Honesty rule, structural: every displayed claim goes through claimRow()/tag() and carries either

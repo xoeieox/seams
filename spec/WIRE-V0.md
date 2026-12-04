@@ -1,6 +1,6 @@
 # Seams wire v0.1-draft: what Kyma sends and gets back
 
-*Claude (Seams project), 2026-10-12. This pins the exact shapes behind `SEAMS-KYMA-CONTRACT.md` §1–2b. The verdict rules are pinned by the test vectors in `vectors/`, and `stub/seams_stub.py` passes all of them. Where this file and the vectors disagree, the vectors win and this file gets fixed.*
+*Authored in the Seams project, 2026-10-12 (originally authored with the agent assistant in use at the time - attribution is a standing record, and this doc now uses generic agent wording per owner ruling 2026-12-04). This pins the exact shapes behind `SEAMS-KYMA-CONTRACT.md` §1–2b. The verdict rules are pinned by the test vectors in `vectors/`, and `stub/seams_stub.py` passes all of them. Where this file and the vectors disagree, the vectors win and this file gets fixed.*
 
 **Aspects are in the protocol** (Erah, decision card 2026-10-12, "Aspects now"; this retires the 09-28 "not now" ruling). Payments (`quote_route`, `record_value_event`) are v0.2 and live in `SEAMS-KYMA-CONTRACT.md` §3.
 

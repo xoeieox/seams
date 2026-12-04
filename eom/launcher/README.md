@@ -2,8 +2,7 @@
 
 The minimal HUMAN client for a self-hosted Seams node: one tall window docked in a
 corner (~380×640), two modes — **Manage** (Keys · Config · Parts · Conform · Hello ·
-Baseline) and **Agent** (hand-off queue). It is built from Erah's Claude Design
-handoff (canonical copy in [`design-handoff-2026-10-26/`](design-handoff-2026-10-26/),
+Baseline) and **Agent** (hand-off queue). It is built from Erah's agent-design handoff - originally the Claude Design handoff; canonical copy in [`design-handoff-2026-10-26/`](design-handoff-2026-10-26/),
 byte checksums in `design-handoff-2026-10-26/CHECKSUMS.sha256`), direction **B
 "quiet utility"** — tall window 2a, issue view 2c, agent queue 2d. Motion: none,
 by design.
@@ -252,7 +251,7 @@ Rules the server enforces at queue time (`POST /agent/queue`):
 | `scripts/make-icons.mjs` | regenerates the icons deterministically, zero deps (pure-zlib PNG encoder) |
 | `tauri/` | **Tauri 2 native shell**: Rust sidecar supervisor around `launch.mjs`, Erah's Kyma-style Mac iteration path (see below) |
 | `test/launcher.test.mjs` | the launcher test suite (`node --test`) — includes the brief-doctrine gates |
-| `design-handoff-2026-10-26/` | canonicalized Claude Design handoff (8 files + CHECKSUMS) |
+| `design-handoff-2026-10-26/` | canonicalized agent-design handoff - originally the Claude Design handoff (8 files + CHECKSUMS) |
 
 ## Not yet claimable
 

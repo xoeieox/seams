@@ -1,9 +1,9 @@
-# CLAUDE.md - seams (staged for bind-time placement at /data/git/seams-working/CLAUDE.md)
+# AGENTS.md - seams (agent-instructions file; renamed from CLAUDE.md per owner ruling 2026-12-04)
 
 ## What this repo is
 Seams - the EoM node-one product surface and its launcher. Canonical bare repo: /data/git/seams.git; working clone: /data/git/seams-working. Launcher lives at eom/launcher: node server (server.mjs, zero-deps by convention), browser bundle (public/app.js), pure validation cores (hwkey-core.mjs, browser-safe, shared by UI/server/tests), one Python-spawn site (hwkey-sidecar.mjs), npm test battery (test/*.test.mjs).
 
-## Invariants (hardware-key surface, rulings 2026-11-09)
+## Invariants (hardware-key surface, rulings 2026-11-09, carried from the CLAUDE.md file this replaced)
 - The launcher drives the YubiKey PIV slot-9a custody ceremony via the zephyr hwkey CLI (`python -m zephyr.hwkey`, --json). The launcher NEVER generates keys, NEVER computes custody hashes, NEVER stores the PIN between ceremony steps, and shows the operator raw/verbatim CLI output beside its own interpretation.
 - PIN/PUK: never in the UI window, any argv element, logs, or request bodies of any process including vendor descendants. PIN arrives via the sidecar env (allowlist: PATH, HOME, ZEPHYR_HWKEY_PIN, ZEPHYR_PKCS11_MODULE) and is cleared when the step ends; PUK exists only inside explicit rotation flows.
 - Slot 9a only. Node-key rails (ykman 9d/9e) are untouchable: no code path may target them.

@@ -1,5 +1,5 @@
 /* Seams Launcher - design direction 2a (tall corner window, ~380x640), direction B "quiet utility".
-   Canonicalized from the Claude Design handoff 2026-10-26 (../design-handoff-2026-10-26/).
+   Canonicalized from the agent-design handoff (originally Claude Design handoff), 2026-10-26 (../design-handoff-2026-10-26/).
    Motion: none - no transitions or animation anywhere, by design. */
 :root {
   --desk: #e4e3df; --bg: #f6f6f4; --bar: #efefec; --panel: #ffffff; --seg: #e9e9e6; --sel: #ffffff;
