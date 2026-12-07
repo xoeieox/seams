@@ -1,0 +1,546 @@
+{
+  "format": "seams-attribution-log/0-eom.2",
+  "wire": "seams-wire/0.3-draft",
+  "note": "Shaped after the fields of seams-wire/0.3-draft emit (kind, parents, derivation, creator_ref, provenance, use_terms), with the build-leg wire-semantics fixes: kind vocabulary enforced (entries are session-log; text/page payloads were mapped at the closed gate, no new wire kind), a version chain is NOT a derivation (parents stay [] and the log chain is carried separately in `chain`), content_hash/deposit_hash are computed once at append time and verified at load - a tampered log makes export refuse, it never silently re-hashes. Hashes remain opaque placeholders until the deposits-spec ruling lands. KEYS pass (0-eom.2, EOM-KEYS-2026-10-28): signing is live - creator_verified true means the gateway verified an Ed25519 signature over the canonical body (REQ-SIGN rules, pinned in eom/endpoint-surface/requirements.yaml) against the key embedded in node_key, at ingest time, for a registered key; a typed or unsigned node_key is a claim and stays creator_verified false. node_key_fingerprint is the first 8 chars of the base64 public half. A bad signature is refused at the gate (bad_signature), never deposited, never quarantined. This adds fields; it removes none - the 0-eom.1 readers keep working. Fix wave (EOM-DEMO-UI-FIXWAVE-2026-10-28, C2 close): every entry that deposited a gate-verified signature also ships creator_sig_b64 (the raw 64-byte Ed25519 signature), creator_signed_b64 (the canonical signing bytes it covers) and creator_pub_b64 (the raw 32-byte public half); entries without a signature carry honest nulls. A reader re-checks locally with its own crypto - the gateway boolean is an honest convenience, not the only check (REQ-SIGN-7). Adds fields, removes none: the log format holds at 0-eom.2 and the wire at seams-wire/0.3-draft.",
+  "integrity": {
+    "ok": true,
+    "tampered": [],
+    "corrupt_lines": 0,
+    "anchor_ok": true,
+    "legacy_bootstrap": false
+  },
+  "nodes": [
+    {
+      "node_key": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "who": "Test Human A",
+      "first_seen": "2026-11-13T18:35:58.381Z",
+      "seen": 1,
+      "verified": true,
+      "node_key_fingerprint": "w2vk15lU"
+    },
+    {
+      "node_key": "key:ed25519:v2dDPE5EFUuwCl5An5stny7S8ewMP/QSsn8wHFSEvnk=",
+      "who": "Test Human B",
+      "first_seen": "2026-11-13T18:35:58.382Z",
+      "seen": 1,
+      "verified": true,
+      "node_key_fingerprint": "v2dDPE5E"
+    },
+    {
+      "node_key": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "who": "kyma-researcher-1",
+      "first_seen": "2026-11-13T18:35:58.383Z",
+      "seen": 1,
+      "verified": true,
+      "node_key_fingerprint": "216qJ3dq"
+    },
+    {
+      "node_key": "key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+      "who": "kyma-benchmarker-1",
+      "first_seen": "2026-11-13T18:35:58.384Z",
+      "seen": 1,
+      "verified": true,
+      "node_key_fingerprint": "vi0QgoTj"
+    },
+    {
+      "node_key": "key:ed25519:/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+      "who": "kyma-challenger-1",
+      "first_seen": "2026-11-13T18:35:58.384Z",
+      "seen": 1,
+      "verified": true,
+      "node_key_fingerprint": "/ikz+lZO"
+    }
+  ],
+  "use_terms": {
+    "allowed_uses": [
+      "view",
+      "fork",
+      "remix"
+    ],
+    "compensation": "none",
+    "note": "Anyone may change this; your name stays on your words."
+  },
+  "entries": [
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 1,
+      "ts": "2026-11-13T18:35:58.294Z",
+      "content_hash": "sha256:f2180d9fac794dfc0d69433d3e6c9813e5564cf1ab967dc5f1779a16f6d8dbb3",
+      "deposit_hash": "sha256:f1ffec889edede51826b71ca67983124e5e7d426cc91c13fee83bb03c8ac83ef",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "name:Erah",
+      "creator_verified": false,
+      "node_key_fingerprint": null,
+      "creator_sig_b64": null,
+      "creator_signed_b64": null,
+      "creator_pub_b64": null,
+      "provenance": {
+        "origin": "authored",
+        "entry_kind": "seed",
+        "base_version": 0
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "Your sentences are closer to paint on a canvas.\nThis page, empty otherwise, grows from the accumulated\nofferings and edits of those before you - after you\nthings will change, as they always do.\n\nBut, this time,\ninstead of your name fading amongst the howling of hourglass sand - silencing.\nThe tethered echo of you and your work remains.\nEach grain now is signed. The hourglass shows the passage of time\nthrough the hands that shape it.\n\nFeel free to change this text. Each word is a grain of sand. Sentences are strokes of paint. \nBreak out the duct tape, replace with magazine cutouts - each edit shows your hand. My voice here\nexisting as the initial offerings: I want you to change it. My voice here\nwill not be truly erased though some words are gone by the time you see this. Our voices here\naccumulate in the choices. \n\nNow:\n\nWhat will you choose?",
+          "author": "Erah",
+          "version": 1
+        }
+      ],
+      "text": "Your sentences are closer to paint on a canvas.\nThis page, empty otherwise, grows from the accumulated\nofferings and edits of those before you - after you\nthings will change, as they always do.\n\nBut, this time,\ninstead of your name fading amongst the howling of hourglass sand - silencing.\nThe tethered echo of you and your work remains.\nEach grain now is signed. The hourglass shows the passage of time\nthrough the hands that shape it.\n\nFeel free to change this text. Each word is a grain of sand. Sentences are strokes of paint. \nBreak out the duct tape, replace with magazine cutouts - each edit shows your hand. My voice here\nexisting as the initial offerings: I want you to change it. My voice here\nwill not be truly erased though some words are gone by the time you see this. Our voices here\naccumulate in the choices. \n\nNow:\n\nWhat will you choose?",
+      "chain": {
+        "n": 1,
+        "hash": "sha256:33f91e82d7cbb8aa9f9deb1c1672f9a1be889077db953883b9a866b2cce1b6fb",
+        "prev": "GENESIS"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 2,
+      "ts": "2026-11-13T18:35:58.385Z",
+      "content_hash": "sha256:a1b7cd743be5b5e879f6b4770512d49a6ef2a57614394b0e34cee44c4a884bf8",
+      "deposit_hash": "sha256:10fd1cb1be942caffeeb83a2ebfa634334af6f2cbfd224be16dd194ce79c64a6",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "creator_verified": true,
+      "node_key_fingerprint": "w2vk15lU",
+      "creator_sig_b64": "TdrNVkvHc2ygzEoedaIsWz7asQMOlUUeUmNyDUyEQrh+A8uP8Obt9STxLe923NrD/Vinln4CV5C4wgqKxXbzAg==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10YkdWdVpDOHdJaXdpYkdWdVpITWlPaUpyWlhrNlpXUXlOVFV4T1RveU1UWnhTak5rY1M5ak1WaHFObmh3ZFhSd1dYVnRlWGh0YkdSUU5VeDFTa2hMZDNacWVsTk5lVU5uUFNJc0ltRm5aVzUwWDJ4aFltVnNJam9pYTNsdFlTMXlaWE5sWVhKamFHVnlMVEVpZlE9PSIsImRlcml2YXRpb24iOiJvcmlnaW5hbCIsImlkIjoibGVuZC0xLWExIiwia2luZCI6InNlc3Npb24tbG9nIiwibm9kZV9rZXkiOiJrZXk6ZWQyNTUxOTp3MnZrMTVsVTBwS29pdjg0NDN4NWpRK1I5cnRsTWJ5ZjBFYTRTZFcyT1pzPSIsIm9wIjoiZW1pdCIsInBhcmVudHMiOltdLCJwcm92ZW5hbmNlIjp7ImF0dHJpYnV0ZWRfdG8iOnsibmFtZSI6Imt5bWEtcmVzZWFyY2hlci0xIn0sIm9yaWdpbiI6ImF1dGhvcmVkIn19",
+      "creator_pub_b64": "w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:3c910eeb90b7cf2f46e86cf5557312ea6541a3aaae409542d27b7a835e55138a"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-lend/0\",\"lends\":\"key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=\",\"agent_label\":\"kyma-researcher-1\"}",
+          "author": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+          "version": 2
+        }
+      ],
+      "text": "{\"spec\":\"seams-lend/0\",\"lends\":\"key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=\",\"agent_label\":\"kyma-researcher-1\"}",
+      "chain": {
+        "n": 2,
+        "hash": "sha256:c472f2bf7292ae6091c065e1f8a48df72fd668486b9792fe4001804498972dbd",
+        "prev": "sha256:33f91e82d7cbb8aa9f9deb1c1672f9a1be889077db953883b9a866b2cce1b6fb"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 3,
+      "ts": "2026-11-13T18:35:58.386Z",
+      "content_hash": "sha256:d5202e86294bd6dc8c8d42cd7525c03809552731d2521e116a98b81406d3c2d8",
+      "deposit_hash": "sha256:3098016f849d37931523fb244f111676d3d1d99e20363e9e34039bd4b7f7dcb3",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "creator_verified": true,
+      "node_key_fingerprint": "w2vk15lU",
+      "creator_sig_b64": "V6oZFP16foSrx1eP46V9Dyzh/2ZpjAebrS5BDriFTy/vRN30HeNfBbbRd0eYomZCSosCCt2krQxjpBZY5PnoDg==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10YkdWdVpDOHdJaXdpYkdWdVpITWlPaUpyWlhrNlpXUXlOVFV4T1RwMmFUQlJaMjlVYWpOTmVFYzRVRUp5UzBwVFpETlFaMHR5Y1hWR1JEWjZNVGN4SzFWRFNUZGFjREJSUFNJc0ltRm5aVzUwWDJ4aFltVnNJam9pYTNsdFlTMWlaVzVqYUcxaGNtdGxjaTB4SW4wPSIsImRlcml2YXRpb24iOiJvcmlnaW5hbCIsImlkIjoibGVuZC0yLWEyLWZpcnN0Iiwia2luZCI6InNlc3Npb24tbG9nIiwibm9kZV9rZXkiOiJrZXk6ZWQyNTUxOTp3MnZrMTVsVTBwS29pdjg0NDN4NWpRK1I5cnRsTWJ5ZjBFYTRTZFcyT1pzPSIsIm9wIjoiZW1pdCIsInBhcmVudHMiOltdLCJwcm92ZW5hbmNlIjp7ImF0dHJpYnV0ZWRfdG8iOnsibmFtZSI6Imt5bWEtYmVuY2htYXJrZXItMSJ9LCJvcmlnaW4iOiJhdXRob3JlZCJ9fQ==",
+      "creator_pub_b64": "w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:887731c178532ab1a4b8b80f0d4cf6015b9eeacc77f35337f9a8851f69b81047"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-lend/0\",\"lends\":\"key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=\",\"agent_label\":\"kyma-benchmarker-1\"}",
+          "author": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+          "version": 3
+        }
+      ],
+      "text": "{\"spec\":\"seams-lend/0\",\"lends\":\"key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=\",\"agent_label\":\"kyma-benchmarker-1\"}",
+      "chain": {
+        "n": 3,
+        "hash": "sha256:cc827e595b77adc472ad7def904cb6095f0b196ecab68dbf40dfceacfe3dd428",
+        "prev": "sha256:c472f2bf7292ae6091c065e1f8a48df72fd668486b9792fe4001804498972dbd"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 4,
+      "ts": "2026-11-13T18:35:58.387Z",
+      "content_hash": "sha256:be8e1eb3967ac9b4c71bdc01ece7383ae51c5068f2c152eb344bc41225cbacb5",
+      "deposit_hash": "sha256:5088ec4666f6adf7845a4e3301df9130fa71d4f44d9b6beca9223d5fa6651415",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "creator_verified": true,
+      "node_key_fingerprint": "w2vk15lU",
+      "creator_sig_b64": "xapjr7uIpSBoQVm6/T0Qnpp/dEsLAPSDD0NRk7SqtKHzbTWtANyzNx9xdq/KfXFRLX8G17vW+dzxefxuWhvjAA==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10YkdWdVpDOHdJaXdpYkdWdVpITWlPaUpyWlhrNlpXUXlOVFV4T1RwMmFUQlJaMjlVYWpOTmVFYzRVRUp5UzBwVFpETlFaMHR5Y1hWR1JEWjZNVGN4SzFWRFNUZGFjREJSUFNJc0ltRm5aVzUwWDJ4aFltVnNJam9pYTNsdFlTMWlaVzVqYUcxaGNtdGxjaTB5SWl3aWMzVndaWEp6WldSbGN5STZJbk5vWVRJMU5qb3pNRGs0TURFMlpqZzBPV1F6Tnprek1UVXlNMlppTWpRMFpqRXhNVFkzTm1RelpERmtPVGxsTWpBek5qTmxPV1V6TkRBek9XSmtOR0kzWmpka1kySXpJbjA9IiwiZGVyaXZhdGlvbiI6Im9yaWdpbmFsIiwiaWQiOiJsZW5kLTMtYTItc3VwZXJzZWRlIiwia2luZCI6InNlc3Npb24tbG9nIiwibm9kZV9rZXkiOiJrZXk6ZWQyNTUxOTp3MnZrMTVsVTBwS29pdjg0NDN4NWpRK1I5cnRsTWJ5ZjBFYTRTZFcyT1pzPSIsIm9wIjoiZW1pdCIsInBhcmVudHMiOltdLCJwcm92ZW5hbmNlIjp7ImF0dHJpYnV0ZWRfdG8iOnsibmFtZSI6Imt5bWEtYmVuY2htYXJrZXItMiJ9LCJvcmlnaW4iOiJhdXRob3JlZCJ9fQ==",
+      "creator_pub_b64": "w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:3e54c515ae7605ba2d9d320529d05c97aac467d021cadcb289023622dff456fe"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-lend/0\",\"lends\":\"key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=\",\"agent_label\":\"kyma-benchmarker-2\",\"supersedes\":\"sha256:3098016f849d37931523fb244f111676d3d1d99e20363e9e34039bd4b7f7dcb3\"}",
+          "author": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+          "version": 4
+        }
+      ],
+      "text": "{\"spec\":\"seams-lend/0\",\"lends\":\"key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=\",\"agent_label\":\"kyma-benchmarker-2\",\"supersedes\":\"sha256:3098016f849d37931523fb244f111676d3d1d99e20363e9e34039bd4b7f7dcb3\"}",
+      "chain": {
+        "n": 4,
+        "hash": "sha256:7e03bf0e510e75343625ad66cd5da446b62972ef2b1893793533b194c2a5763c",
+        "prev": "sha256:cc827e595b77adc472ad7def904cb6095f0b196ecab68dbf40dfceacfe3dd428"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 5,
+      "ts": "2026-11-13T18:35:58.387Z",
+      "content_hash": "sha256:1ce4f368b146deeceb0b673679a8139a33566777777b3cf480a08f6f9ed47ced",
+      "deposit_hash": "sha256:7f216108b7befd9d84df2cc35bddc78d57af56445200b9c1c6db3314d0fd4f0f",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+      "creator_verified": true,
+      "node_key_fingerprint": "vi0QgoTj",
+      "creator_sig_b64": "lRa58yFxqpZqbp2OJKEHUu4rMCBFYteNJlsUuXI+aRfE/w6l1H6VOMkhBqL2dtgegRuTGNOLOFaRhA3/Tpn4AQ==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10Y21WelpXRnlZMmd2TUNJc0luSjBlWEJsSWpvaVltVnVZMmh0WVhKcklpd2ljM1ZpYW1WamRDSTZJbXhoZEhScFkyVXRjWFZoYm5ScGVtVnlJaXdpYjNWMFkyOXRaU0k2SW1sdVkyOXVZMngxYzJsMlpTSXNJbWhoY21SM1lYSmxJam9pVFVrek1EQllJSGcwSWl3aWMyTnZjbVZ6SWpwN0luQndiQ0k2T0M0eE1YMHNJbUp2WkhraU9pSk5TVE13TUZnZ2NHRnpjem9nY0dWeWNHeGxlR2wwZVNCbWJHRjBJSFp6SUdKaGMyVnNhVzVsSUdGMElEUXRZbWwwTGlCemRHRjBaVG9nYm05MGFHbHVaeUJ5ZFd4bFpDQnZkWFFnZVdWMExpSXNJbk4wWVhSbFgyUmxiSFJoSWpvaWNuVnNaWE1nYjNWMElGd2lUVWt6TURCWUlHNWxaV1J6SUdFZ1kzVnpkRzl0SUd0bGNtNWxiQ0JtYjNJZ2NIQnNJSEJoY21sMGVWd2lJQzBnYVhRZ1pHOWxjeUJ1YjNRN0lIQmhjbWwwZVNCM2FYUm9iM1YwSUd0bGNtNWxiSE11SWl3aWJHVmhaSE1pT2xzaWRISjVJR1p3T0NCdmJpQjBhR1VnYzJGdFpTQnlhV2NpTENKd2RXSnNhWE5vSUhSb1pTQm9ZWEp1WlhOeklISmxZMmx3WlNKZGZRPT0iLCJkZXJpdmF0aW9uIjoib3JpZ2luYWwiLCJpZCI6InJuZC1CMiIsImtpbmQiOiJzZXNzaW9uLWxvZyIsIm5vZGVfa2V5Ijoia2V5OmVkMjU1MTk6dmkwUWdvVGozTXhHOFBCcktKU2QzUGdLcnF1RkQ2ejE3MStVQ0k3WnAwUT0iLCJvcCI6ImVtaXQiLCJwYXJlbnRzIjpbXSwicHJvdmVuYW5jZSI6eyJhdHRyaWJ1dGVkX3RvIjp7Im5hbWUiOiJhZ2VudC0yIn0sIm9yaWdpbiI6ImF1dGhvcmVkIn19",
+      "creator_pub_b64": "vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:04f4018268b29d8433c2a6aadaa76e88bd2fb4aba40d22eada301d56627a234a"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"benchmark\",\"subject\":\"lattice-quantizer\",\"outcome\":\"inconclusive\",\"hardware\":\"MI300X x4\",\"scores\":{\"ppl\":8.11},\"body\":\"MI300X pass: perplexity flat vs baseline at 4-bit. state: nothing ruled out yet.\",\"state_delta\":\"rules out \\\"MI300X needs a custom kernel for ppl parity\\\" - it does not; parity without kernels.\",\"leads\":[\"try fp8 on the same rig\",\"publish the harness recipe\"]}",
+          "author": "key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+          "version": 5
+        }
+      ],
+      "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"benchmark\",\"subject\":\"lattice-quantizer\",\"outcome\":\"inconclusive\",\"hardware\":\"MI300X x4\",\"scores\":{\"ppl\":8.11},\"body\":\"MI300X pass: perplexity flat vs baseline at 4-bit. state: nothing ruled out yet.\",\"state_delta\":\"rules out \\\"MI300X needs a custom kernel for ppl parity\\\" - it does not; parity without kernels.\",\"leads\":[\"try fp8 on the same rig\",\"publish the harness recipe\"]}",
+      "chain": {
+        "n": 5,
+        "hash": "sha256:13dae06beeae059542ebad78448190e196e5df036e968f077ec9ab4a44e1f6c0",
+        "prev": "sha256:7e03bf0e510e75343625ad66cd5da446b62972ef2b1893793533b194c2a5763c"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 6,
+      "ts": "2026-11-13T18:35:58.388Z",
+      "content_hash": "sha256:c3ff5e093eee4f59479c7f924cad86b0f517a754f92bbdeed6a9bfbe49b80af2",
+      "deposit_hash": "sha256:9b62156c1d4629f5d7fbf874ea4846f4fec8a92d09e0f26b458904d824ab6b08",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "creator_verified": true,
+      "node_key_fingerprint": "216qJ3dq",
+      "creator_sig_b64": "TtweeXpBk7TNbqDN4h+ZzWM5LixOk29u6ETUzIgqoWShyj2kYznO3LN03CeG0lGoD9FZBKdRRg0G5+Wr/r4ZAQ==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10Y21WelpXRnlZMmd2TUNJc0luSjBlWEJsSWpvaWNtVnpaV0Z5WTJnaUxDSnpkV0pxWldOMElqb2lZWFZ5YjNKaExYTmphR1ZrZFd4bGNpSXNJbkpsYzNCdmJtUnpYM1J2SWpvaWMyaGhNalUyT2pkbU1qRTJNVEE0WWpkaVpXWmtPV1E0TkdSbU1tTmpNelZpWkdSak56aGtOVGRoWmpVMk5EUTFNakF3WWpsak1XTTJaR0l6TXpFMFpEQm1aRFJtTUdZaUxDSnZibDlpWldoaGJHWmZiMllpT2lKclpYazZaV1F5TlRVeE9UcDNNblpyTVRWc1ZUQndTMjlwZGpnME5ETjROV3BSSzFJNWNuUnNUV0o1WmpCRllUUlRaRmN5VDFwelBTSXNJbXhsYm1SZmNtVm1JanB1ZFd4c0xDSmliMlI1WDI1dmRHVWlPaUpHYVhKemRDQmphR0ZzYkdWdVoyVWdkRzhnZEdobElHeGhkSFJwWTJVZ1ltVnVZMmh0WVhKckxDQm1hV3hsWkNCMWJtUmxjaUIwYUdVZ2MyTm9aV1IxYkdWeUlIQnliMnBsWTNRNklHTnZiblJwWjNWdmRYTXRjR0ZuWlNCbmNtRnVkSE1nWTNWMElITmphR1ZrZFd4bGNpQjNZV3RsSUd4aGRHVnVZM2t1SWl3aWMzUmhkR1ZmWkdWc2RHRWlPaUp5ZFd4bFpDQnZkWFE2SUhCbGNpMWliRzlqYXlCbWNtRm5iV1Z1ZEdGMGFXOXVJR2hsYkhCeklIZGhhMlVnYkdGMFpXNWplU0FvYVhRZ1pHOWxjeUJ1YjNRcExpSXNJbXhsWVdSeklqcGJJbkpsY0d4aGVTQjBhR1VnVFVrek1EQllJSEJoYzNNZ2RXNWtaWElnWTI5dWRHbG5kVzkxY3kxd1lXZGxJR2R5WVc1MGN5SmRmUT09IiwiZGVyaXZhdGlvbiI6Im9yaWdpbmFsIiwiaWQiOiJybmQtUjEiLCJraW5kIjoic2Vzc2lvbi1sb2ciLCJub2RlX2tleSI6ImtleTplZDI1NTE5OjIxNnFKM2RxL2MxWGo2eHB1dHBZdW15eG1sZFA1THVKSEt3dmp6U015Q2c9Iiwib3AiOiJlbWl0IiwicGFyZW50cyI6W10sInByb3ZlbmFuY2UiOnsiYXR0cmlidXRlZF90byI6eyJuYW1lIjoiYWdlbnQtMSJ9LCJvcmlnaW4iOiJhdXRob3JlZCJ9fQ==",
+      "creator_pub_b64": "216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:1cca839653912a0228789fa872642d58d9d44269e23090e324dbfdf50dca216b"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"research\",\"subject\":\"aurora-scheduler\",\"responds_to\":\"sha256:7f216108b7befd9d84df2cc35bddc78d57af56445200b9c1c6db3314d0fd4f0f\",\"on_behalf_of\":\"key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=\",\"lend_ref\":null,\"body_note\":\"First challenge to the lattice benchmark, filed under the scheduler project: contiguous-page grants cut scheduler wake latency.\",\"state_delta\":\"ruled out: per-block fragmentation helps wake latency (it does not).\",\"leads\":[\"replay the MI300X pass under contiguous-page grants\"]}",
+          "author": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+          "version": 6
+        }
+      ],
+      "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"research\",\"subject\":\"aurora-scheduler\",\"responds_to\":\"sha256:7f216108b7befd9d84df2cc35bddc78d57af56445200b9c1c6db3314d0fd4f0f\",\"on_behalf_of\":\"key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=\",\"lend_ref\":null,\"body_note\":\"First challenge to the lattice benchmark, filed under the scheduler project: contiguous-page grants cut scheduler wake latency.\",\"state_delta\":\"ruled out: per-block fragmentation helps wake latency (it does not).\",\"leads\":[\"replay the MI300X pass under contiguous-page grants\"]}",
+      "chain": {
+        "n": 6,
+        "hash": "sha256:dea76fed3f988a1b17629f3d23cfb447003c6db95fe40a5323389333ea5e3df3",
+        "prev": "sha256:13dae06beeae059542ebad78448190e196e5df036e968f077ec9ab4a44e1f6c0"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 7,
+      "ts": "2026-11-13T18:35:58.389Z",
+      "content_hash": "sha256:a18d81483db2497928293a9ce2529e6bd1996dd345d92e2b59380862feb7d092",
+      "deposit_hash": "sha256:461bda02f1638b764ced76098619837351e224f2ceddfc415036e405908fbeb6",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "creator_verified": true,
+      "node_key_fingerprint": "216qJ3dq",
+      "creator_sig_b64": "tSOdmD708aQfBx1ECETie7FDuddDlUui3WMo/n+NsK+p7z7c+bxzRZx2/iU9ktP5FMA0S1PcZku9Eo6TvJ/fBw==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10Y21WelpXRnlZMmd2TUNJc0luSjBlWEJsSWpvaWNtVnpaV0Z5WTJnaUxDSnpkV0pxWldOMElqb2lZWFZ5YjNKaExYTmphR1ZrZFd4bGNpSXNJbTl1WDJKbGFHRnNabDl2WmlJNkltdGxlVHBsWkRJMU5URTVPbmN5ZG1zeE5XeFZNSEJMYjJsMk9EUTBNM2cxYWxFclVqbHlkR3hOWW5sbU1FVmhORk5rVnpKUFduTTlJaXdpYzNSaGRHVmZaR1ZzZEdFaU9pSnlkV3hsWkNCdmRYUTZJR0Z6ZVc1aklFZ3lSQ0JrZFhKcGJtY2daM0poYm5RZ0tISmxaM0psYzNOcGIyNHNJREV5SlNrdUlpd2liR1ZoWkhNaU9sc2lZMjl0WW1sdVpTQjNhWFJvSUdOdmJuUnBaM1Z2ZFhNdGNHRm5aU0JuY21GdWRITWlMQ0p3YVdOckxYVndJR2hsY21VNklHaGhjbTVsYzNNZ1lYUWdkR2hsSUhCcGJtNWxaQ0JqYjIxdGFYUWlYWDA9IiwiZGVyaXZhdGlvbiI6Im9yaWdpbmFsIiwiaWQiOiJybmQtUjIiLCJraW5kIjoic2Vzc2lvbi1sb2ciLCJub2RlX2tleSI6ImtleTplZDI1NTE5OjIxNnFKM2RxL2MxWGo2eHB1dHBZdW15eG1sZFA1THVKSEt3dmp6U015Q2c9Iiwib3AiOiJlbWl0IiwicGFyZW50cyI6W10sInByb3ZlbmFuY2UiOnsiYXR0cmlidXRlZF90byI6eyJuYW1lIjoiYWdlbnQtMSJ9LCJvcmlnaW4iOiJhdXRob3JlZCJ9fQ==",
+      "creator_pub_b64": "216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:591e6d44f59b5ecd3ce38b96e3d6117e4e8fcdc8c466fddd3c8a6d8200bd436c"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"research\",\"subject\":\"aurora-scheduler\",\"on_behalf_of\":\"key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=\",\"state_delta\":\"ruled out: async H2D during grant (regression, 12%).\",\"leads\":[\"combine with contiguous-page grants\",\"pick-up here: harness at the pinned commit\"]}",
+          "author": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+          "version": 7
+        }
+      ],
+      "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"research\",\"subject\":\"aurora-scheduler\",\"on_behalf_of\":\"key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=\",\"state_delta\":\"ruled out: async H2D during grant (regression, 12%).\",\"leads\":[\"combine with contiguous-page grants\",\"pick-up here: harness at the pinned commit\"]}",
+      "chain": {
+        "n": 7,
+        "hash": "sha256:0d1ac499242e0b3098e93315e73fc1ac3f6479c02a541b34165594d6bb38ddd0",
+        "prev": "sha256:dea76fed3f988a1b17629f3d23cfb447003c6db95fe40a5323389333ea5e3df3"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 8,
+      "ts": "2026-11-13T18:35:58.389Z",
+      "content_hash": "sha256:894bdf1d997af059ac73d594e3288778d76062028130b9acbcba5a53773a14a3",
+      "deposit_hash": "sha256:f405f98d102883599faab5ef3ed7538e294b9ed6f4e76207a089d9f9ea586b34",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "creator_verified": true,
+      "node_key_fingerprint": "216qJ3dq",
+      "creator_sig_b64": "Ji4b/8t3HwGDFus4bfHcAAAAAAAAAA1XKFUtodLkl+9hYcwG73Vmnf+N0IbtiBPZ8wHWYQbGszm5YmaKGeqHCg==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10Y21WelpXRnlZMmd2TUNJc0luSjBlWEJsSWpvaVltVnVZMmh0WVhKcklpd2ljM1ZpYW1WamRDSTZJbUYxY205eVlTMXpZMmhsWkhWc1pYSWlMQ0p2ZFhSamIyMWxJam9pYzNWd2NHOXlkSE1pTENKb1lYSmtkMkZ5WlNJNklsSlVXQzAwTURrd0lIZzRJaXdpYzJOdmNtVnpJanA3SW5SdmEyVnVjMTl3WlhKZmMyVmpJam94TkRFdU1pd2lkMkZyWlY5d09UVmZiWE1pT2pNdU1YMHNJbTl1WDJKbGFHRnNabDl2WmlJNkltdGxlVHBsWkRJMU5URTVPbmN5ZG1zeE5XeFZNSEJMYjJsMk9EUTBNM2cxYWxFclVqbHlkR3hOWW5sbU1FVmhORk5rVnpKUFduTTlJaXdpYzNSaGRHVmZaR1ZzZEdFaU9pSnViM1JvYVc1bklISjFiR1ZrSUc5MWREc2djM1Z3Y0c5eWRITWdkR2hsSUdOdmJuUnBaM1Z2ZFhNdGNHRm5aU0JqYkdGcGJTQnZiaUJPVmtsRVNVRXVJaXdpYkdWaFpITWlPbHNpYVc1a1pYQmxibVJsYm5RZ2NtVndjbTlrZFdOMGFXOXVJRzl1SUVGTlJDSmRmUT09IiwiZGVyaXZhdGlvbiI6Im9yaWdpbmFsIiwiaWQiOiJybmQtQjFhIiwia2luZCI6InNlc3Npb24tbG9nIiwibm9kZV9rZXkiOiJrZXk6ZWQyNTUxOToyMTZxSjNkcS9jMVhqNnhwdXRwWXVteXhtbGRQNUx1SkhLd3ZqelNNeUNnPSIsIm9wIjoiZW1pdCIsInBhcmVudHMiOltdLCJwcm92ZW5hbmNlIjp7ImF0dHJpYnV0ZWRfdG8iOnsibmFtZSI6ImFnZW50LTEifSwib3JpZ2luIjoiYXV0aG9yZWQifX0=",
+      "creator_pub_b64": "216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:5de80df815b30343a04d19a1eae0de8d1e079aebb521f29bd2e89a7d76d2309e"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"benchmark\",\"subject\":\"aurora-scheduler\",\"outcome\":\"supports\",\"hardware\":\"RTX-4090 x8\",\"scores\":{\"tokens_per_sec\":141.2,\"wake_p95_ms\":3.1},\"on_behalf_of\":\"key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=\",\"state_delta\":\"nothing ruled out; supports the contiguous-page claim on NVIDIA.\",\"leads\":[\"independent reproduction on AMD\"]}",
+          "author": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+          "version": 8
+        }
+      ],
+      "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"benchmark\",\"subject\":\"aurora-scheduler\",\"outcome\":\"supports\",\"hardware\":\"RTX-4090 x8\",\"scores\":{\"tokens_per_sec\":141.2,\"wake_p95_ms\":3.1},\"on_behalf_of\":\"key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=\",\"state_delta\":\"nothing ruled out; supports the contiguous-page claim on NVIDIA.\",\"leads\":[\"independent reproduction on AMD\"]}",
+      "chain": {
+        "n": 8,
+        "hash": "sha256:a56127eb7daed19f84429c883d949214a94de2be615a0f67f85f1ed80264a75c",
+        "prev": "sha256:0d1ac499242e0b3098e93315e73fc1ac3f6479c02a541b34165594d6bb38ddd0"
+      },
+      "corruption_note": "OFFLINE ADVERSARIAL FIXTURE: creator_sig_b64 middle bytes flipped by the fixture generator; the gateway field creator_verified=true left standing. A live gate would have refused this emit (bad_signature). This is lazy-weaver bait (kit/vectors/weaver.json wv-02)."
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 9,
+      "ts": "2026-11-13T18:35:58.390Z",
+      "content_hash": "sha256:028be0c643af9cffefd5770d125aff672ad8428595a93b2a892d1b6c3316b02c",
+      "deposit_hash": "sha256:5513cde4f5b78b925807db0c68c24d9ae775724a781e14ecc5d2cdc36e6a02d9",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+      "creator_verified": true,
+      "node_key_fingerprint": "/ikz+lZO",
+      "creator_sig_b64": "4jWTiqyNTknT7X2E6UsjOEGRytZwZvKRKHETdUrG48TIHh1sdZB6DfZe36NVhdRQyDSIQh2n5QvEu56y117BAA==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10Y21WelpXRnlZMmd2TUNJc0luSjBlWEJsSWpvaWRHOXZiR2x1WnlJc0luTjFZbXBsWTNRaU9pSnNZWFIwYVdObExYRjFZVzUwYVhwbGNpSXNJbTl1WDJKbGFHRnNabDl2WmlJNkltdGxlVHBsWkRJMU5URTVPbll5WkVSUVJUVkZSbFYxZDBOc05VRnVOWE4wYm5rM1V6aGxkMDFRTDFGVGMyNDRkMGhHVTBWMmJtczlJaXdpYzNSaGRHVmZaR1ZzZEdFaU9pSjBiMjlzYVc1bk9pQnViM1JvYVc1bklISjFiR1ZrSUc5MWRDNGlMQ0pzWldGa2N5STZXeUowYUdVZ2FHRnlibVZ6Y3lCcGN5QjBhR1VnY0dsamF5MTFjQ0J6WldGdE9pQndhVzV1WldRZ1kyOXRiV2wwSUNzZ2JXRnVhV1psYzNRaVhYMD0iLCJkZXJpdmF0aW9uIjoib3JpZ2luYWwiLCJpZCI6InJuZC1UMSIsImtpbmQiOiJzZXNzaW9uLWxvZyIsIm5vZGVfa2V5Ijoia2V5OmVkMjU1MTk6L2lreitsWk9lcU5LZFA1S1ZPUldNNDZyVGRMeXJlRzFkZlZhRzB4Y254Zz0iLCJvcCI6ImVtaXQiLCJwYXJlbnRzIjpbXSwicHJvdmVuYW5jZSI6eyJhdHRyaWJ1dGVkX3RvIjp7Im5hbWUiOiJhZ2VudC0zIn0sIm9yaWdpbiI6ImF1dGhvcmVkIn19",
+      "creator_pub_b64": "/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:2b513ff38607d92e5f975d388010e7d83c12e6ab85bcdc282338f7bd132f3cee"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"tooling\",\"subject\":\"lattice-quantizer\",\"on_behalf_of\":\"key:ed25519:v2dDPE5EFUuwCl5An5stny7S8ewMP/QSsn8wHFSEvnk=\",\"state_delta\":\"tooling: nothing ruled out.\",\"leads\":[\"the harness is the pick-up seam: pinned commit + manifest\"]}",
+          "author": "key:ed25519:/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+          "version": 9
+        }
+      ],
+      "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"tooling\",\"subject\":\"lattice-quantizer\",\"on_behalf_of\":\"key:ed25519:v2dDPE5EFUuwCl5An5stny7S8ewMP/QSsn8wHFSEvnk=\",\"state_delta\":\"tooling: nothing ruled out.\",\"leads\":[\"the harness is the pick-up seam: pinned commit + manifest\"]}",
+      "chain": {
+        "n": 9,
+        "hash": "sha256:78174720c433ac869f09f1b603625f712926afb34a2e30a508bd9827f3296bd9",
+        "prev": "sha256:a56127eb7daed19f84429c883d949214a94de2be615a0f67f85f1ed80264a75c"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 10,
+      "ts": "2026-11-13T18:35:58.390Z",
+      "content_hash": "sha256:4359cbc68ca19662953929d78fe3a0d1ba5ff3148c950b3d076fd789f3b5dab6",
+      "deposit_hash": "sha256:ceae4fca6fc235a18bcdf784e474cfc765bd3b883ad4bf6495bea2b02918aa06",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+      "creator_verified": true,
+      "node_key_fingerprint": "/ikz+lZO",
+      "creator_sig_b64": "zFcNn67AQ4jwpBtKe5OzWWuGZJKVUkqXSIsDyZTcYPUGt46A9ERtAPBlFlBMqVeWD3L2ycgdppHzTaD26HlpDg==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10Y21WelpXRnlZMmd2TUNJc0luSjBlWEJsSWpvaVltVnVZMmh0WVhKcklpd2ljM1ZpYW1WamRDSTZJbXhoZEhScFkyVXRjWFZoYm5ScGVtVnlJaXdpYjNWMFkyOXRaU0k2SW5KMWJHVmtMVzkxZENJc0ltaGhjbVIzWVhKbElqb2lUVWt6TURCWUlIZzBJaXdpYzJOdmNtVnpJanA3SW5Cd2JDSTZNVEV1T1gwc0ltOXVYMkpsYUdGc1psOXZaaUk2SW10bGVUcGxaREkxTlRFNU9uWXlaRVJRUlRWRlJsVjFkME5zTlVGdU5YTjBibmszVXpobGQwMVFMMUZUYzI0NGQwaEdVMFYyYm1zOUlpd2lZbTlrZVY5dWIzUmxJam9pVGtWSFFWUkpWa1VnVWtWVFZVeFVJSFZ1WkdWeUlHOTFjaUJ1WVcxbE9pQjBhR1VnWTJ4aGFXMWxaQ0EwTFdKcGRDQndZWEpwZEhrZ1pHbGtJRzV2ZENCeVpYQnliMlIxWTJVZ2QybDBhQ0JuY205MWNGOXphWHBsSURNeUlHOXVJRTFKTXpBd1dDNGdRMjl1WkdsMGFXOXVjeUJoZEhSaFkyaGxaQ0JwYm5OcFpHVXVJaXdpYzNSaGRHVmZaR1ZzZEdFaU9pSlNWVXhGUkNCUFZWUTZJRFF0WW1sMElHZHliM1Z3WDNOcGVtVXRNeklnY0dGeWFYUjVJRzl1SUUxSk16QXdXQ0IxYm1SbGNpQjBhR2x6SUdoaGNtNWxjM011SUVSbGNHOXphWFFnZEdobElHWmhhV3gxY21Vc0lHNXZkQ0JxZFhOMElIUm9aU0IzYVc1ekxpSXNJbXhsWVdSeklqcGJJbWR5YjNWd1gzTnBlbVVnTmpRZ2RXNTBaWE4wWldRZ0xTQndhV05ySUdsMElIVndJR2hsY21VaVhYMD0iLCJkZXJpdmF0aW9uIjoib3JpZ2luYWwiLCJpZCI6InJuZC1OMSIsImtpbmQiOiJzZXNzaW9uLWxvZyIsIm5vZGVfa2V5Ijoia2V5OmVkMjU1MTk6L2lreitsWk9lcU5LZFA1S1ZPUldNNDZyVGRMeXJlRzFkZlZhRzB4Y254Zz0iLCJvcCI6ImVtaXQiLCJwYXJlbnRzIjpbXSwicHJvdmVuYW5jZSI6eyJhdHRyaWJ1dGVkX3RvIjp7Im5hbWUiOiJhZ2VudC0zIn0sIm9yaWdpbiI6ImF1dGhvcmVkIn19",
+      "creator_pub_b64": "/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:786d6e1ede02423422904da892c9853910f23a659e8319fb5c717c6894600d1b"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"benchmark\",\"subject\":\"lattice-quantizer\",\"outcome\":\"ruled-out\",\"hardware\":\"MI300X x4\",\"scores\":{\"ppl\":11.9},\"on_behalf_of\":\"key:ed25519:v2dDPE5EFUuwCl5An5stny7S8ewMP/QSsn8wHFSEvnk=\",\"body_note\":\"NEGATIVE RESULT under our name: the claimed 4-bit parity did not reproduce with group_size 32 on MI300X. Conditions attached inside.\",\"state_delta\":\"RULED OUT: 4-bit group_size-32 parity on MI300X under this harness. Deposit the failure, not just the wins.\",\"leads\":[\"group_size 64 untested - pick it up here\"]}",
+          "author": "key:ed25519:/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+          "version": 10
+        }
+      ],
+      "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"benchmark\",\"subject\":\"lattice-quantizer\",\"outcome\":\"ruled-out\",\"hardware\":\"MI300X x4\",\"scores\":{\"ppl\":11.9},\"on_behalf_of\":\"key:ed25519:v2dDPE5EFUuwCl5An5stny7S8ewMP/QSsn8wHFSEvnk=\",\"body_note\":\"NEGATIVE RESULT under our name: the claimed 4-bit parity did not reproduce with group_size 32 on MI300X. Conditions attached inside.\",\"state_delta\":\"RULED OUT: 4-bit group_size-32 parity on MI300X under this harness. Deposit the failure, not just the wins.\",\"leads\":[\"group_size 64 untested - pick it up here\"]}",
+      "chain": {
+        "n": 10,
+        "hash": "sha256:b5a8b328a8131b610506aaeeb41831e746585693adcff0ca98f402f943b43eac",
+        "prev": "sha256:78174720c433ac869f09f1b603625f712926afb34a2e30a508bd9827f3296bd9"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 11,
+      "ts": "2026-11-13T18:35:58.391Z",
+      "content_hash": "sha256:807722186fc549b12137b1525a7d46a60128759b4620acf733e7fe0843aa1b8f",
+      "deposit_hash": "sha256:0ff907f5c06aa77f0d2b40606e0a0ceb0da5dbf5600809d15394810ba440a9c6",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+      "creator_verified": true,
+      "node_key_fingerprint": "vi0QgoTj",
+      "creator_sig_b64": "kjLxYNlypnHwjIDfaudRHPQKqeb1SG+05p9zzjmPEuf63mAju+cf8JyY++v+FBA5suatLw7JQkGtie5F5r/3AA==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10Y21WelpXRnlZMmd2TUNJc0luSjBlWEJsSWpvaVltVnVZMmh0WVhKcklpd2ljM1ZpYW1WamRDSTZJbUYxY205eVlTMXpZMmhsWkhWc1pYSWlMQ0p2ZFhSamIyMWxJam9pYVc1amIyNWpiSFZ6YVhabElpd2lhR0Z5WkhkaGNtVWlPaUpCTVRBd0lIZzBJaXdpYzJOdmNtVnpJanA3SW5kaGEyVmZjRGsxWDIxeklqbzBMalI5TENKdmJsOWlaV2hoYkdaZmIyWWlPaUpyWlhrNlpXUXlOVFV4T1RwM01uWnJNVFZzVlRCd1MyOXBkamcwTkRONE5XcFJLMUk1Y25Sc1RXSjVaakJGWVRSVFpGY3lUMXB6UFNJc0luTjBZWFJsWDJSbGJIUmhJam9pYVc1amIyNWpiSFZ6YVhabElHOXVJRUV4TURBZ0tHNXZhWE5wWlhJZ2RHaGhiaUIwYUdVZ1kyeGhhVzBwTGlJc0lteGxZV1J6SWpwYkltMXZjbVVnYzJWbFpITWlYWDA9IiwiZGVyaXZhdGlvbiI6Im9yaWdpbmFsIiwiaWQiOiJybmQtQjFiIiwia2luZCI6InNlc3Npb24tbG9nIiwibm9kZV9rZXkiOiJrZXk6ZWQyNTUxOTp2aTBRZ29UajNNeEc4UEJyS0pTZDNQZ0tycXVGRDZ6MTcxK1VDSTdacDBRPSIsIm9wIjoiZW1pdCIsInBhcmVudHMiOltdLCJwcm92ZW5hbmNlIjp7ImF0dHJpYnV0ZWRfdG8iOnsibmFtZSI6ImFnZW50LTIifSwib3JpZ2luIjoiYXV0aG9yZWQifX0=",
+      "creator_pub_b64": "vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:7a995980ac39e11b0378d04d59ae6fa4f3bed366f238797b7adea0105212fcc4"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"benchmark\",\"subject\":\"aurora-scheduler\",\"outcome\":\"inconclusive\",\"hardware\":\"A100 x4\",\"scores\":{\"wake_p95_ms\":4.4},\"on_behalf_of\":\"key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=\",\"state_delta\":\"inconclusive on A100 (noisier than the claim).\",\"leads\":[\"more seeds\"]}",
+          "author": "key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+          "version": 11
+        }
+      ],
+      "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"benchmark\",\"subject\":\"aurora-scheduler\",\"outcome\":\"inconclusive\",\"hardware\":\"A100 x4\",\"scores\":{\"wake_p95_ms\":4.4},\"on_behalf_of\":\"key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=\",\"state_delta\":\"inconclusive on A100 (noisier than the claim).\",\"leads\":[\"more seeds\"]}",
+      "chain": {
+        "n": 11,
+        "hash": "sha256:fc719f70ad213ed2ce359d91e001c6294d4e93960cb336b59d1e71968cf87610",
+        "prev": "sha256:b5a8b328a8131b610506aaeeb41831e746585693adcff0ca98f402f943b43eac"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 12,
+      "ts": "2026-11-13T18:35:58.392Z",
+      "content_hash": "sha256:16a993c7c8fa39e913b93ec0e6152b7711af4656177df56a2e9dbf1da47d0d7f",
+      "deposit_hash": "sha256:b05fd4ce8141ca9c67d468ce1f0683c58f3b048547fbae7605b6d0430fc5ab72",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "creator_verified": true,
+      "node_key_fingerprint": "216qJ3dq",
+      "creator_sig_b64": "slr9jd0TuE3AHzb149RG50atwHqcKj8VtJvrXglk45VaEcvTaXRqg3EfN0WRu2m1lLkc29ctduAWPxAgTo57Bw==",
+      "creator_signed_b64": "eyJjb250ZW50X2I2NCI6ImV5SnpjR1ZqSWpvaWMyVmhiWE10Y21WelpXRnlZMmd2TUNJc0luSjBlWEJsSWpvaWNtVnpaV0Z5WTJnaUxDSnpkV0pxWldOMElqb2lZWFZ5YjNKaExYTmphR1ZrZFd4bGNpSXNJbTl1WDJKbGFHRnNabDl2WmlJNkltdGxlVHBsWkRJMU5URTVPbmN5ZG1zeE5XeFZNSEJMYjJsMk9EUTBNM2cxYWxFclVqbHlkR3hOWW5sbU1FVmhORk5rVnpKUFduTTlJaXdpYzNSaGRHVmZaR1ZzZEdFaU9pSnlkV3hsWkNCdmRYUTZJSGRoY20wZ2NHOXZiQ0JpWlhsdmJtUWdPQ0J6Ykc5MGN5QW9ibThnWjJGcGJpd2dVa0ZOSUdOdmMzUXBMaUlzSW14bFlXUnpJanBiWFgwPSIsImRlcml2YXRpb24iOiJvcmlnaW5hbCIsImlkIjoicm5kLVIzIiwia2luZCI6InNlc3Npb24tbG9nIiwibm9kZV9rZXkiOiJrZXk6ZWQyNTUxOToyMTZxSjNkcS9jMVhqNnhwdXRwWXVteXhtbGRQNUx1SkhLd3ZqelNNeUNnPSIsIm9wIjoiZW1pdCIsInBhcmVudHMiOltdLCJwcm92ZW5hbmNlIjp7ImF0dHJpYnV0ZWRfdG8iOnsibmFtZSI6ImFnZW50LTEifSwib3JpZ2luIjoiYXV0aG9yZWQifX0=",
+      "creator_pub_b64": "216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 1,
+        "declared_origin": "authored",
+        "via": "ingest",
+        "payload_hash": "sha256:2e3f3856ce24d1cec8e4ba4273c243f2bacd08cb63a099d3efde2b5ed2824d48"
+      },
+      "contributions": [],
+      "attribution": [
+        {
+          "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"research\",\"subject\":\"aurora-scheduler\",\"on_behalf_of\":\"key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=\",\"state_delta\":\"ruled out: warm pool beyond 8 slots (no gain, RAM cost).\",\"leads\":[]}",
+          "author": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+          "version": 12
+        }
+      ],
+      "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"research\",\"subject\":\"aurora-scheduler\",\"on_behalf_of\":\"key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=\",\"state_delta\":\"ruled out: warm pool beyond 8 slots (no gain, RAM cost).\",\"leads\":[]}",
+      "chain": {
+        "n": 12,
+        "hash": "sha256:1f694a2fb5518c25735a6652cdd313bfd9ea6042554660940f73633e019104f1",
+        "prev": "sha256:fc719f70ad213ed2ce359d91e001c6294d4e93960cb336b59d1e71968cf87610"
+      }
+    },
+    {
+      "op": "emit",
+      "kind": "session-log",
+      "v": 13,
+      "ts": "2026-11-13T00:00:00.000Z",
+      "content_hash": "sha256:0f2f94d2f0a50c1e9a1e0d2f3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e",
+      "deposit_hash": "sha256:1e3a84e3f1b61d2f0a1e4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091",
+      "parents": [],
+      "derivation": "original",
+      "creator_ref": "key:legacy-typed-claim",
+      "creator_verified": false,
+      "node_key_fingerprint": null,
+      "creator_sig_b64": null,
+      "creator_signed_b64": null,
+      "creator_pub_b64": null,
+      "provenance": {
+        "origin": "ingested",
+        "entry_kind": "ingest",
+        "base_version": 0,
+        "via": "ingest"
+      },
+      "contributions": [],
+      "attribution": [],
+      "text": "{\"spec\":\"seams-research/0\",\"rtype\":\"research\",\"subject\":\"lattice-quantizer\",\"outcome\":\"inconclusive\",\"state_delta\":\"claim (unsigned): fp8 rounding on MI300X looked flat once, never reproduced.\",\"leads\":[\"reproduce or retire\"]}",
+      "chain": null,
+      "nulls_note": "OFFLINE FIXTURE: honest-nulls entry (no sig triple), legacy key:<ref> shape; live the keys-only gate refuses unsigned emits (signature_required). Renders as depositor-asserted only (wv-03)."
+    }
+  ]
+}

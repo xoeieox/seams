@@ -45,8 +45,8 @@ if _CACHE_DIR.is_dir():
     shutil.rmtree(_CACHE_DIR, ignore_errors=True)
 
 REPO = Path(__file__).resolve().parent.parent
-VECTOR_CASES_EXPECTED = 131
-SUITES_EXPECTED = 8
+VECTOR_CASES_EXPECTED = 142
+SUITES_EXPECTED = 9
 
 HARNESS_DIRS = {".git", ".pyuserbase", ".pytest_cache"}
 
@@ -94,8 +94,9 @@ SPEC_PINNED_FILES = {
     "kit/vectors/payments.json": "08c0945623a3f21946851d3fdfc69c46d29fab745fb19f829f0e7f7182f4f2ab",
     "kit/vectors/scene_tags.json": "db6589da421395d6da03319eb685ebf759740e41652de89bc958b390f6c7259f",
     "kit/vectors/suggested.json": "f7685cee7ed45e46161e4b4545aa391c8cee0e4e430135caf1bc5ef72cc12f6c",
+    "kit/vectors/weaver.json": "199ef88647258bfe1602b773f0feebd199cde8249c33df9f96e3a3c4025b0730",
     "kit/vectors/MANIFEST.sha256": "fc52131f799a8ec0ab689bf4a48aefb7b98713343604bc85dc5f92e430c7d999",
-    "kit/battle.py": "7020311aa30f4393e650705ceb388b01e8fc4daebf7b3bbddc1f5ad5b5daf995",
+    "kit/battle.py": "c813c45a3c4d06c0298d599765ddba8dbdea58cbc857ae9042aaa725da7c1561",
     "kit/oracles.py": "48cd9c4658f2629076d7f357aafcf14bcfc6377ac7cff696c4bd9e19848a0a41",
     "kit/fake_llm.py": "c8e3911beb76922cb094a0fe6fb8d68810647983dab955868e7a031713fbec3e",
     "kit/bootstrap.sh": "e59eef717f3de568b738653ab555f2be52772b040b4eb135d4e3089a09fc0f63",

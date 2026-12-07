@@ -1,0 +1,10 @@
+{
+  "status": 503,
+  "error": "log_integrity",
+  "message": "This log failed its integrity check; export refuses to serve until an operator reviews the quarantine.",
+  "tampered": [
+    2
+  ],
+  "corrupt_lines": 0,
+  "anchor_ok": true
+}

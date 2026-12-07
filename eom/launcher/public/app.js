@@ -1,6 +1,6 @@
 // Seams Launcher - the window. Zero deps, vanilla ESM. The launcher is the minimal HUMAN client:
 // a tall corner window (2a), Manage + Agent modes, NO chat surface. Agents are workers, never the
-// destination. EoM build leg 2026-10-26 (eom-node-one), built from the agent-design handoff (originally the Claude Design handoff, 2026-10-26)
+// destination. EoM build leg 2026-10-26 (eom-node-one), built from the agent-design handoff
 // (canonical copy: ../design-handoff-2026-10-26/), direction B "quiet utility", motion: none.
 //
 // Honesty rule, structural: every displayed claim goes through claimRow()/tag() and carries either
@@ -14,6 +14,7 @@ import {
   parseDeclarations, renderDeclarations, isExpired, expiredDecls,
   parseNodeYaml, renderNodeYaml, packetMd, parseQueueTasks, conformState, replyRows, claim,
 } from '/launcher-core.mjs';
+import { PROVISION_ROUTES, REVOKE_REASONS, statusModel, flowSteps, hwkeyResultView } from '/hwkey-core.mjs';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = String(text); return n; };
 const h = (tag, cls, kids) => { const n = el(tag, cls); (Array.isArray(kids) ? kids : kids != null ? [kids] : []).forEach((k) => n.append(k instanceof Node ? k : el('span', null, k))); return n; };
@@ -46,6 +47,7 @@ const S = Object.assign({
   text: 'hello, network', origin: 'authored', receipt: null, refusal: null, replayed: false, replayErr: null, replayProofRes: null, logN: null, exportBody: null, exportError: null, exportAt: null,
   quarantineInfo: null,
   keyStatus: null, keyError: null, keyExport: null,
+  hwModel: null, hwLast: {}, hwBusy: null, hwProd: false,
   queue: [], sent: [], goal: '', route: null, outPath: 'ops/agent-queue.md', replyPath: 'ops/agent-replies.md', replies: [], test: null,
 }, store.get('seams-launcher/v1') || {});
 const save = () => store.set('seams-launcher/v1', {
@@ -254,8 +256,14 @@ function renderTabbar() {
     conform: S.conform ? (S.conform.gaps.length ? badge(S.conform.gaps.length + ' gap', 'warn') : badge('green', 'ok')) : badge('—', 'dim'),
     hello: quarantined() ? badge('paused', 'bad') : (S.receipt && S.replayed ? badge('✓', 'ok') : S.receipt ? badge('✓', 'ok') : badge('—', 'dim')),
     baseline: quarantined() ? badge('503', 'bad') : badge(S.logN ?? '—', 'dim'),
+    hardware: (() => {
+      const m = S.hwModel;
+      if (!m || m.error) return badge('—', 'dim');
+      const act = (m.anchors || []).filter((a) => a.status === 'active').length;
+      return act >= 2 ? badge('2 anchors', 'ok') : (m.proofs || []).length ? badge('setup', 'warn') : badge('idle', 'dim');
+    })(),
   };
-  for (const [id, label] of [['keys', 'Keys'], ['config', 'Config'], ['parts', 'Parts'], ['conform', 'Conform'], ['hello', 'Hello'], ['baseline', 'Baseline']]) {
+  for (const [id, label] of [['keys', 'Keys'], ['config', 'Config'], ['parts', 'Parts'], ['conform', 'Conform'], ['hello', 'Hello'], ['baseline', 'Baseline'], ['hardware', 'Hardware']]) {
     const b = el('button', S.tab === id ? 'on' : null);
     b.append(label, badges[id]);
     b.onclick = () => setS({ tab: id, setupFrom: S.setupFrom !== null && STEPS[S.setupFrom] && STEPS[S.setupFrom].opens === id ? S.setupFrom : null });
@@ -742,7 +750,220 @@ function renderAgent() {
 }
 
 // ---------- shell ----------
+// --- HARDWARE tab (Erah ruling D6, 2026-11-09): the slot-9a ceremony window ----------------------
+// Drives zephyr.hwkey through the server's ONE spawn route (POST /api/hwkey/<action>; closed-set
+// validation + honest classification in hwkey-core.mjs, the only spawn in hwkey-sidecar.mjs).
+// Honesty rules unchanged: a row is 'verified' only when a fresh CLI run THIS session read the
+// device/registry through this launcher's own child; the CLI's claims dict, the device's word and
+// the registry's word stay 'asserted'. The ceremony PIN never crosses this window (server env ->
+// CLI env only; argv leaks to ps). PROD registry writes need BOTH the checkbox here AND the server
+// booted with SEAMS_HWKEY_ALLOW_PROD=1; one gate alone refuses, and the CLI re-guards underneath.
+// Device state is deliberately NOT persisted to localStorage: yesterday's read is not today's truth.
+const HW_F = { serial: '', route: 'generate', import_file: '', expect_pubkey_hex: '', pubkey_hex: '', agent_id: 'operator-hw', software_root_key_file: '', pubkey_id: '', reason: 'rotated' };
+const hwRun = async (action, body) => {
+  if (S.hwBusy) return;
+  S.hwBusy = action; render();
+  const b = { ...(body || {}) };
+  if (S.hwProd && action !== 'verify') b.i_understand_this_is_prod = true;
+  const r = await post('/api/hwkey/' + action, b);
+  S.hwLast = { ...S.hwLast, [action]: { at: hhmm(), status: r.status, body: r.body || { plain: 'Launcher reply was not JSON.', verbatim: (r.text || '').slice(0, 200) } } };
+  if (r.ok || action === 'status') {
+    const s = await post('/api/hwkey/status', {});
+    if (s.ok && s.body && !s.body.error) {
+      // 2026-11-10 cold-key staging: the DEDICATED detect verb is the device truth — the CLI
+      // status verb's embedded piv-probe leg fail-fasts with its own 'no PIN' wording even
+      // when the PIN is in hand (rehearsed direct today), so devices come only from a fresh
+      // detect run; registry truth (anchors, proofs, trust model) stays the status verb's.
+      const d = await post('/api/hwkey/detect', {});
+      const merged = { ...s.body };
+      merged.detect = (d.ok && d.body && !d.body.error) ? d.body : { keys: [], error: (d.body && d.body.error) || 'detect did not answer this step' };
+      S.hwModel = statusModel(merged);
+    }
+  }
+  S.hwBusy = null; render();
+};
+// fix A (2026-11-10): every field commits to HW_F[bind] at input/change time, so an intervening
+// render() can never wipe a typed-but-not-yet-committed value. Button handlers keep their
+// click-time read (belt and braces).
+function hwField(label, ph, val, bind) { const i = el('input'); i.placeholder = ph; if (val) i.value = val; i.setAttribute('aria-label', label); if (bind) i.oninput = () => { HW_F[bind] = i.value; }; return { row: h('div', 'envrow', [el('div', 'dim3', label), i]), input: i }; }
+function hwSelect(label, opts, val, bind) { const s = el('select'); for (const o of opts) { const x = el('option'); x.value = o; x.textContent = o; if (o === val) x.selected = true; s.append(x); } s.value = val; s.setAttribute('aria-label', label); if (bind) s.onchange = () => { HW_F[bind] = s.value; }; return { row: h('div', 'envrow', [el('div', 'dim3', label), s]), select: s }; }
+// fix C (2026-11-10): placeholders never carry a baked hot/cold serial - users copy placeholders.
+// They hint the LAST DETECTED token serial (fresh detect this session lives in S.hwModel.devices),
+// else a neutral instruction.
+const hwSerialPh = (n) => { const d = ((S.hwModel && S.hwModel.devices) || [])[n]; return d ? String(d.serial) : 'e.g. 8-digit serial shown by Detect'; };
+function hwResult(a) {
+  const L = S.hwLast[a];
+  if (!L) return null;
+  const bd = L.body || {};
+  const view = hwkeyResultView(bd);
+  if (view.kind === 'inconclusive') {
+    // honest amber for device/registry STATES (2026-11-10): GENERATED-UNPROVEN, key-no-cert,
+    // attrs-blind, touch, certificate-already-present, rc-0 trusted:false. Never the red
+    // banner, never green; pin_failed stays red on purpose (no re-run against the lockout).
+    return h('div', 'sent-card', [el('span', 'name', 'inconclusive · ' + view.name + ' · ' + L.at),
+      el('div', null, view.copy),
+      view.verbatim ? el('div', 'mono dim3', 'the tool\'s verbatim words: ' + view.verbatim) : null,
+      el('div', 'dim3', 'an honest state, not a failure and not trust: follow the recovery this message names. Nothing was retried; no blind re-run — and NEVER a re-run to retry a refused PIN.'),
+      tag(false, 'classified from the CLI\'s own words this session')]);
+  }
+  if (L.status < 400) {
+    const extra = [];
+    if (a === 'verify' && bd.device_match === true) extra.push(el('span', 'dim3', 'device read matches the anchor pubkey'));
+    if (a === 'mint') extra.push(el('span', 'dim3', 'piv write: ' + (bd.piv_write === true ? 'certificate materialized' : 'none') + ' · ' + (bd.already_proven ? 'already proven — proof untouched' : 'proof minted from a fresh-process card read') + ' · key write: never'));
+    const cl = bd.claims || {};
+    if (cl.cert_generated_9a) extra.push(el('span', 'dim3', 'certificate: ' + cl.cert_generated_9a));
+    return h('div', 'proofrow', [el('span', 'dim', a + ' ok · ' + L.at), tag(true, 'fresh zephyr.hwkey run through this launcher session')].concat(extra));
+  }
+  if (view.kind === 'consent') {
+    // amendment (c): rc=20 renders the consent copy VERBATIM, in its own box - never a
+    // system-error banner. The CLI's words are the copy; this window adds nothing to them.
+    return h('div', 'sent-card', [el('span', 'name', 'consent required · ' + L.at),
+      el('div', 'mono', view.copy),
+      el('div', 'dim3', 'the ceremony CLI stopped for consent (its exit code, not a failure class). Read the words above; re-run only with the agreement the tool names. Nothing was written; nothing was retried.'),
+      tag(false, 'consent class - the CLI\'s own words this session')]);
+  }
+  return h('div', 'hold', [el('span', 'name', (bd.error || 'error') + ' · ' + L.at), el('div', null, bd.plain || bd.message || ''),
+    bd.verbatim ? el('div', 'mono dim3', 'the tool\'s verbatim words: ' + bd.verbatim) : null,
+    tag(false, 'classified from the CLI\'s own words this session; nothing was retried')]);
+}
+function renderHardware() {
+  const box = h('div', 'pad');
+  const m = S.hwModel;
+  const card = h('div', 'card', [el('span', 'keytag', 'YUBIKEY · PIV SLOT 9a')]);
+  card.append(el('div', 'dim', 'The hardware-anchor ceremony: detect the key, provision slot 9a, mint the on-device proof (the cert-carrier recovery), pair the second key byte-identical, register the hardware anchor into the registry under the software root\'s signature, verify the dual-anchor pair, revoke with an anchor-trusted credential. zephyr.hwkey is the only thing that touches the key; this window shows its fresh output and tags every claim. The PIN is never asked here: boot the launcher with ZEPHYR_HWKEY_PIN in its environment. One step at a time; nothing auto-retries.'));
+  if (S.hwBusy) card.append(el('div', 'dim', 'Ceremony step in flight: ' + S.hwBusy + ' — the key may be asking for your finger.'));
+  for (const st of flowSteps(m || { anchors: [], proofs: [], devices: [] }, S.hwLast)) {
+    card.append(h('div', 'proofrow', [el('span', 'tag ' + (st.done ? 'oktag' : 'asserted'), st.done ? '✓' : '·'), el('span', null, st.label + (st.optional ? ' (optional)' : '')), el('span', 'dim3', st.detail)]));
+  }
+  if (m && m.trustModel) card.append(el('div', 'dim3', 'trust model: ' + m.trustModel));
+  const prod = el('input'); prod.type = 'checkbox'; prod.checked = S.hwProd; prod.onchange = () => { S.hwProd = prod.checked; };
+  card.append(h('label', 'dim3', [prod, ' I understand this is PROD (writes /data/zephyr/keys). Needs BOTH this box AND the server booted with SEAMS_HWKEY_ALLOW_PROD=1; one alone refuses, and the CLI re-guards underneath. Dry-run is the norm.']));
+  box.append(card);
+
+  const stCard = h('div', 'card', [el('span', 'keytag', 'STATUS · STEP 1 DETECT')]);
+  if (!m) stCard.append(el('div', 'dim', 'No status read yet this session. Device state is never persisted: yesterday\'s read is not today\'s truth.'));
+  else {
+    if (m.error) stCard.append(el('div', 'hold', [el('span', 'name', 'detect: ' + m.error), tag(false, 'the CLI\'s own words')]));
+    for (const d of m.devices) {
+      // honest per-state rows (2026-11-10): green ONLY for populated key+certificate;
+      // key-no-cert and empty are distinct honest states — never made to look like either
+      // success or error. An inconclusive read never prints as empty (CLI amendment (iii)).
+      const honest = d.slot_9a === 'populated'
+        ? [true, 'slot 9a holds key + certificate']
+        : d.slot_9a === 'key-no-cert'
+          ? [false, 'piv sees a key but PKCS#11 shows no certificate (key-no-cert) — run the MINT step; NEVER re-provision']
+          : [false, 'slot 9a is empty — ready for Provision; an inconclusive read never prints as empty'];
+      stCard.append(claimRow('token ' + d.serial + ' · slot 9a: ' + d.slot_9a, honest[0], honest[1] + ' · token list read by this session\'s run'));
+    }
+    for (const p of m.proofs) stCard.append(claimRow('proof ' + p.serial + ' · ' + (p.route || '?') + ' · ' + (p.pubkey_hex || '').slice(0, 16) + '… · registry: ' + (p.registry_status || 'unregistered') + (p.paired ? ' · paired' : ''), p.registry_status === 'active', 'proof was minted by reading the device itself'));
+    for (const a of m.anchors) stCard.append(claimRow('root ' + a.pubkey_id + ' · ' + (a.role || '?') + '/' + (a.assurance_tier || '?') + ' · ' + (a.status || 'missing'), a.status === 'active', a.status === 'active' ? 'active pinned root (registry read this run)' : 'non-active anchor confers NO trust (G1)'));
+  }
+  stCard.append(btn('Detect + status', 'primary', () => hwRun('status', {}), 'fresh detect, proofs, registry — read-only, no PIN needed'));
+  stCard.append(hwResult('status'));
+  box.append(stCard);
+
+  const proof0 = m && m.proofs && m.proofs[0];
+  const pCard = h('div', 'card', [el('span', 'keytag', 'STEP 2 · PROVISION 9a')]);
+  const pSer = hwField('serial (from Detect)', hwSerialPh(0), HW_F.serial, 'serial');
+  const pRoute = hwSelect('route', PROVISION_ROUTES, HW_F.route, 'route');
+  const pImp = hwField('import file (bare name under ops/hwkey-imports)', 'ceremony.pem', HW_F.import_file, 'import_file');
+  pCard.append(pSer.row, pRoute.row, pImp.row);
+  pCard.append(el('div', 'dim3', 'generate = keygen ON the device (touch the key). import = PKCS#8 PEM fallback only. A populated slot 9a is NEVER re-provisioned: rotation is revoke-then-ceremony, not overwrite. Refusals show the tool\'s verbatim words — a touch miss reports honestly, never as "wrong PIN".'));
+  pCard.append(btn('Provision 9a', 'primary', () => { HW_F.serial = pSer.input.value; HW_F.route = pRoute.select.value; HW_F.import_file = pImp.input.value; hwRun('provision', { serial: HW_F.serial, route: HW_F.route, ...(HW_F.route === 'import' ? { import_file: HW_F.import_file } : {}) }); }, 'requires touching the key'));
+  pCard.append(hwResult('provision'));
+  box.append(pCard);
+
+  const mCard = h('div', 'card', [el('span', 'keytag', 'STEP 2b · MINT PROOF — the cert-carrier recovery')]);
+  const mSer = hwField('serial (from Detect)', hwSerialPh(0), HW_F.serial, 'serial');
+  mCard.append(mSer.row);
+  mCard.append(el('div', 'dim3', 'mint-proof-9a re-reads the card key in a FRESH process and mints the on-device proof. The only piv write it may perform is CERTIFICATE MATERIALIZATION — it NEVER writes a key. Run it when Detect says key-no-cert, when Provision ended GENERATED-UNPROVEN, or when the PKCS#11 module is attrs-blind on this card. May ask for a touch. Nothing is ever auto-retried.'));
+  mCard.append(btn('Mint proof', 'primary', () => { HW_F.serial = mSer.input.value; hwRun('mint', { serial: HW_F.serial }); }, 'requires touching the key'));
+  mCard.append(hwResult('mint'));
+  box.append(mCard);
+
+  const qCard = h('div', 'card', [el('span', 'keytag', 'STEP 3 · PAIR SECOND KEY (optional)')]);
+  const qSer = hwField('serial of second key', hwSerialPh(1), HW_F.serial, 'serial');
+  const qImp = hwField('same PEM, bare name', 'ceremony.pem', HW_F.import_file, 'import_file');
+  const qHex = hwField('expected pubkey hex (from proof above)', '64 hex', HW_F.expect_pubkey_hex || (proof0 && proof0.pubkey_hex) || '', 'expect_pubkey_hex');
+  qCard.append(qSer.row, qImp.row, qHex.row);
+  qCard.append(el('div', 'dim3', 'Byte-identity is proven over the raw 32-byte key, not filenames: mismatch refuses and writes NO proof. A second key that cannot prove identity is nothing.'));
+  qCard.append(btn('Pair second key', null, () => { HW_F.serial = qSer.input.value; HW_F.import_file = qImp.input.value; HW_F.expect_pubkey_hex = qHex.input.value; hwRun('pair', { serial: HW_F.serial, import_file: HW_F.import_file, expect_pubkey_hex: HW_F.expect_pubkey_hex }); }, 'requires touching the key'));
+  qCard.append(hwResult('pair'));
+  box.append(qCard);
+
+  const rCard = h('div', 'card', [el('span', 'keytag', 'STEP 4 · REGISTER HARDWARE ANCHOR')]);
+  const rHex = hwField('pubkey hex (read off the device, from proof)', '64 hex', HW_F.pubkey_hex || (proof0 && proof0.pubkey_hex) || '', 'pubkey_hex');
+  const rAgent = hwField('agent_id', 'operator-hw', HW_F.agent_id, 'agent_id');
+  const rRoot = hwField('software root PEM (bare name)', 'software-root.pem', HW_F.software_root_key_file, 'software_root_key_file');
+  rCard.append(rHex.row, rAgent.row, rRoot.row);
+  rCard.append(el('div', 'dim3', 'No proof, no registration: an on-device proof must exist first — the CLI reads the pubkey from the token itself and refuses to register what it could not read. The software root signs the anchor entry over the exact canonical target; trust is any-of-N, never M-of-N.'));
+  rCard.append(btn('Register anchor', 'primary', () => { HW_F.pubkey_hex = rHex.input.value; HW_F.agent_id = rAgent.input.value; HW_F.software_root_key_file = rRoot.input.value; hwRun('register', { pubkey_hex: HW_F.pubkey_hex, agent_id: HW_F.agent_id, software_root_key_file: HW_F.software_root_key_file }); }));
+  rCard.append(hwResult('register'));
+  box.append(rCard);
+
+  const vCard = h('div', 'card', [el('span', 'keytag', 'STEP 5 · VERIFY DUAL-ANCHOR')]);
+  const vHex = hwField('pubkey hex', '64 hex', HW_F.pubkey_hex || (proof0 && proof0.pubkey_hex) || '', 'pubkey_hex');
+  const vDev = el('input'); vDev.type = 'checkbox'; vDev.checked = true;
+  vCard.append(vHex.row, h('label', 'dim3', [vDev, ' check the device too (requires touch; mismatch FAILS CLOSED, never falls back to software)']));
+  vCard.append(btn('Verify', null, () => { HW_F.pubkey_hex = vHex.input.value; hwRun('verify', { pubkey_hex: HW_F.pubkey_hex, ...(vDev.checked ? { check_device: true } : {}) }); }));
+  vCard.append(hwResult('verify'));
+  box.append(vCard);
+
+  const xCard = h('div', 'card', [el('span', 'keytag', 'REVOKE')]);
+  const xId = hwField('pubkey_id (copy, never type)', 'ed25519:…', HW_F.pubkey_id || (proof0 && proof0.pubkey_id) || '', 'pubkey_id');
+  const xReason = hwSelect('reason', REVOKE_REASONS, HW_F.reason, 'reason');
+  const xRoot = hwField('software root PEM (bare name)', 'software-root.pem', HW_F.software_root_key_file, 'software_root_key_file');
+  xCard.append(xId.row, xReason.row, xRoot.row);
+  xCard.append(el('div', 'dim3', 'Revoke needs an anchor-trusted credential signed by the software root over the exact target; there is NO un-revoke. Revoking one anchor never breaks subordinates (multi-anchor invariant).'));
+  xCard.append(btn('Revoke anchor', 'sm', () => { HW_F.pubkey_id = xId.input.value; HW_F.reason = xReason.select.value; HW_F.software_root_key_file = xRoot.input.value; hwRun('revoke', { pubkey_id: HW_F.pubkey_id, reason: HW_F.reason, software_root_key_file: HW_F.software_root_key_file }); }));
+  xCard.append(hwResult('revoke'));
+  box.append(xCard);
+  return box;
+}
+
+// fix B (2026-11-10): render() rebuilds the whole window, so snapshot the scroller position
+// (.body is the scroller: app.css '.body { overflow: auto }') and the focused control (identity
+// keyed by tag + aria-label for fields/selects, title/text for buttons + value), then restore
+// both after the rebuild, with the caret for text inputs. Surgical: no architecture change.
+const uiSnapshot = () => {
+  const snap = { top: 0 };
+  try {
+    const scroller = win.querySelector('.body') || win;
+    snap.top = scroller.scrollTop || 0;
+    const a = document.activeElement;
+    if (a && a !== document.body && win.contains(a)) {
+      snap.tag = a.tagName;
+      snap.aria = a.getAttribute('aria-label') || '';
+      snap.title = a.getAttribute('title') || '';
+      snap.text = a.textContent || '';
+      snap.value = a.value;
+      snap.selStart = a.selectionStart;
+      snap.selEnd = a.selectionEnd;
+    }
+  } catch { /* degraded DOM: keep today's behavior rather than break the render */ }
+  return snap;
+};
+const uiRestore = (snap) => {
+  try {
+    const scroller = win.querySelector('.body') || win;
+    if (snap.top) scroller.scrollTop = snap.top;
+    if (!snap.tag) return;
+    let found = null;
+    for (const n of win.querySelectorAll('input, select, textarea, button')) {
+      const sameTag = n.tagName === snap.tag;
+      const sameId = snap.aria ? (n.getAttribute('aria-label') || '') === snap.aria
+        : ((n.getAttribute('title') || '') === snap.title && (n.textContent || '') === snap.text);
+      const sameVal = snap.value === undefined || n.value === snap.value;
+      if (sameTag && sameId && sameVal) { found = n; break; }
+    }
+    if (!found) return;
+    found.focus({ preventScroll: true });
+    if (found.setSelectionRange && typeof snap.selStart === 'number' && snap.selStart >= 0) found.setSelectionRange(snap.selStart, snap.selEnd);
+  } catch { /* never let restoration break the render */ }
+};
+
 function render() {
+  const ui = uiSnapshot();
   win.replaceChildren();
   win.append(renderTitlebar(), renderRails());
   const banner = renderBanner(); if (banner) win.append(banner);
@@ -751,13 +972,14 @@ function render() {
   else if (S.issueOpen) body.append(renderIssue());
   else if (S.mode === 'manage') {
     win.append(renderTabbar());
-    body.append({ keys: renderKeys, config: renderConfig, parts: renderParts, conform: renderConform, hello: renderHello, baseline: renderBaseline }[S.tab]());
+    body.append({ keys: renderKeys, config: renderConfig, parts: renderParts, conform: renderConform, hello: renderHello, baseline: renderBaseline, hardware: renderHardware }[S.tab]());
   } else {
     win.append(renderAgentbar());
     body.append(renderAgent());
   }
   win.append(body, footer());
   document.documentElement.dataset.theme = S.theme;
+  uiRestore(ui);
 }
 
 // first open = the living README (the setup walkthrough), on the same tabs.

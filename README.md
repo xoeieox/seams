@@ -29,6 +29,52 @@ target so everything here runs with zero infrastructure.
 
 **Edition: `seams-wire/0.3-draft` · seed tag: `v0.3-draft-seed.1`**
 
+## Running the node / launcher
+
+Two runtime artifacts in this repo are runnable today, both zero-dependency
+plain Node — no build step, no install, no `node_modules`:
+
+- **The node** — `eom/node-one/attributed-text/`: one page of text anyone can
+  change; every word keeps the name of who wrote it. `node server.mjs` serves
+  the JSON API and static page at `http://127.0.0.1:8080` (loopback bind;
+  `BIND_HOST`/`PORT`/`DATA_DIR` to relocate). A non-loopback bind refuses to
+  boot unless the operator acknowledges it with
+  `SEAMS_ALLOW_PUBLIC_BIND=I-know-what-this-means` — that is not the ruled
+  public posture.
+- **The launcher (control plane)** — `eom/launcher/`: the local web UI that
+  fronts the node and the public gateway, loopback-only by design. One
+  command boots both servers and prints the URL to open:
+
+```sh
+cd eom/launcher
+SEAMS_GATEWAY_URL=https://seams.fyi node launch.mjs
+```
+
+`launch.mjs` is self-locating and port-hygienic: it reuses servers already
+running and never crashes on a busy port (default launcher UI on 4173,
+node-one on 8080; `PORT`/`NODE_ONE_PORT`/`NODE_ONE_URL`/`OPS_DIR` to adjust).
+To run the control-plane server alone against an already-running node:
+`node server.mjs` from `eom/launcher/`. The launcher binds loopback only and
+refuses to start with a non-loopback `NODE_ONE_URL`; exposure is
+blocked-on-ruling.
+
+**Requirement:** Node 18 or newer on the device — nothing else. (The
+`@tauri-apps/cli` devDependency in `eom/launcher/package.json` is desktop
+shell build tooling only, never needed to run the above; the Tauri shell
+itself is unvalidated — see `eom/launcher/README.md`.)
+
+**Gateway contract:** `SEAMS_GATEWAY_URL` is a boot-time-only contract and a
+bare https origin — no credentials, no path, no query. The public demo
+gateway is `SEAMS_GATEWAY_URL=https://seams.fyi`. There is no UI setter: a
+decorated or wrong-scheme URL is a boot-time refusal, and with no gateway
+injected the `/gateway/*` send routes are simply absent (404).
+
+The full install/run docs live beside the artifacts:
+`eom/launcher/README.md` (the launcher walkthrough and ladder of truth;
+suites: `npm test` and `npm run e2e` from that directory) and
+`eom/node-one/attributed-text/README.md` (the node walkthrough; suite:
+`node --test test/*.test.mjs`).
+
 ## What is in here
 
 | Path | What it is |

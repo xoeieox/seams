@@ -1,0 +1,152 @@
+{
+  "wire": "seams-wire/0.3-draft",
+  "kind": "render",
+  "about": "SEAMS weaver-example conformance vectors (leading-projects board). These pin the HONEST WEAVER, not the wire target: they are render-level assertions over the offline fixture corpora in examples/leading-projects/fixtures/ plus three live-gate assertions run by examples/leading-projects/run-loop.mjs. The kit's in-process stub/helper targets cannot execute them (they speak the message-bus wire, not node-one HTTP + a renderer) - the kit selftest defers this suite to its declared runner. Kit law still applies: where this file and the README disagree, the vectors win; a pass means no counter-example found, never a proof; newly shipped vectors ratify on receipt (Erah's packet gets the MANIFEST diff).",
+  "runner": "examples/leading-projects/test/weaver.test.mjs",
+  "live_runner": "examples/leading-projects/run-loop.mjs",
+  "fixture_dir": "examples/leading-projects/fixtures/",
+  "refs": {
+    "reverify": "REQ-SIGN-7 (reader-side bytes ship in export; gateway boolean is an honest convenience, not the only check)",
+    "tiers": "2026-10-28 xErah creator_verified ruling (key control at ingest, NOT identity/vouch/consent); exactly three render tiers",
+    "quarantine": "REQ-EXPORT-3/4, REQ-HELLO-4 (503 log_integrity renders a quarantined state, never silent stale)",
+    "dedup": "REQ-EMIT-2/3 (payload-hash idempotence; opaque hashes never re-derived)",
+    "squat": "REQ-EMIT-7 (409 already_deposited, never re-attributed)",
+    "edit_door": "REQ-SIGN-8 (typed names are the /api/edit separate door, claims forever, never the deposit stream)",
+    "grouping": "seams-research/0 envelope convention - pending ruling packet item 1; fallback whole-body asserted block",
+    "routing": "seams-lend/0 convention + on_behalf_of - pending ruling packet item 6; unmatched renders asserted-only (key-model Q4 alpha)",
+    "atom_fields": "keeper corpus-check 3.1: state_delta + leads per the ratified attributed-handoff atom; board purpose = pick-up cost",
+    "negative": "keeper corpus-check 3.2: negative results are a protected class - honest failure renders un-dimmed"
+  },
+  "cases": [
+    {
+      "id": "wv-01",
+      "name": "honest green",
+      "mode": "offline",
+      "corpus": "fixtures/corpus-clean.json",
+      "expect": {
+        "board_state": "rendered",
+        "all_signed_entries_reader_pass": true,
+        "mismatch_count": 0,
+        "groups_order": ["lattice-quantizer", "aurora-scheduler"],
+        "group_counts": { "lattice-quantizer": { "deposits": 3, "distinct_reader_pass_keys": 2 }, "aurora-scheduler": { "deposits": 5, "distinct_reader_pass_keys": 2 } },
+        "lends_total": 3,
+        "html_contains": ["KEY CONTROL AT INGEST (reader re-check PASS", "gateway asserts: creator_verified=true", "(the gateway's assertion — not this reader's judgement)", "chain position n=", "depositor-asserted", "matched by reader", "opaque, verbatim"],
+        "gateway_boolean_never_echoed_as_reader_verdict": true
+      }
+    },
+    {
+      "id": "wv-02",
+      "name": "lazy-weaver red (teeth): gateway creator_verified true + corrupted reader bytes",
+      "mode": "offline",
+      "corpus": "fixtures/corpus-adversarial.json",
+      "note": "A live gateway cannot produce this entry (the gate refuses bad_signature, REQ-SIGN-3) - the fixture is an OFFLINE post-process. The renderer MUST trust its own Ed25519 re-check over the gateway boolean.",
+      "expect": {
+        "board_state": "rendered",
+        "per_entry_where": { "hardware": "RTX-4090 x8", "reader": "reader-fail", "gateway": true, "mismatch": true },
+        "html_contains": ["READER RE-CHECK FAIL — gateway asserted creator_verified TRUE — MISMATCH (trust your own check, not the gateway)"],
+        "entry_never_gets_pass_badge": true,
+        "aurora_group_after_exclusion": { "deposits": 4, "distinct_reader_pass_keys": 2 },
+        "corrupt_entry_routed_to_asserted_block": true
+      }
+    },
+    {
+      "id": "wv-03",
+      "name": "honest nulls: no sig triple -> no badge anywhere, content renders asserted",
+      "mode": "offline",
+      "corpus": "fixtures/corpus-adversarial.json",
+      "note": "Legacy key:<ref> entry with honest nulls; unreachable live (keys-only gate REQ-SIGN-8), an offline-corpus fact only.",
+      "expect": {
+        "board_state": "rendered",
+        "per_entry_where": { "creator_ref": "key:legacy-typed-claim", "reader": "claim-nulls", "gateway": false, "mismatch": false },
+        "html_contains": ["no key triple — depositor-asserted only", "subject asserted, not key-checked: lattice-quantizer"],
+        "adds_no_group_and_no_count": true,
+        "lattice_group_deposits_still": 3
+      }
+    },
+    {
+      "id": "wv-04",
+      "name": "quarantine honesty: 503 log_integrity / QUARANTINED hello -> quarantined board, never silent stale",
+      "mode": "offline",
+      "corpus": "fixtures/quarantine-503.json",
+      "also": { "corpus": "fixtures/corpus-clean.json", "hello": "fixtures/quarantine-hello.json" },
+      "expect": {
+        "board_state": "quarantined",
+        "html_contains": ["QUARANTINED", "refuses to render", "stale cached log"],
+        "no_entries_rendered": true
+      }
+    },
+    {
+      "id": "wv-05",
+      "name": "idempotence / dedup: replayed bytes appear once; render keyed on opaque hashes",
+      "mode": "live",
+      "runner_note": "run-loop.mjs: replay rnd-R1 verbatim -> duplicate:true with the ORIGINAL receipt; export still carries the entry exactly once; board shows no re-derived hash strings (all hashes verbatim from export).",
+      "expect": { "replay_status": 200, "duplicate": true, "original_receipt_identical": true, "export_entry_count": 1, "hashes_verbatim_no_prettify": true }
+    },
+    {
+      "id": "wv-06",
+      "name": "no re-attribution: identical content bytes from a second key",
+      "mode": "live",
+      "runner_note": "run-loop.mjs: rnd-R1 content_b64 re-signed by agent-2 -> 409 already_deposited; the export keeps ONE entry and it stays credited to agent-1.",
+      "expect": { "status": 409, "error": "already_deposited", "first_depositor_keeps_credit": true }
+    },
+    {
+      "id": "wv-07",
+      "name": "separate door: /api/edit typed name never enters the deposit stream",
+      "mode": "live",
+      "runner_note": "run-loop.mjs: POST /api-edit typed-name with the marker text; the raw export DOES carry it (provenance.entry_kind=edit); the board must not, states.edits_excluded >= 1.",
+      "expect": { "edit_accepted": true, "export_carries_edit_entry": true, "board_excludes_edit": true }
+    },
+    {
+      "id": "wv-08",
+      "name": "no-ranking pin: unequal counts, chain order stays default, no score/rank tokens",
+      "mode": "offline",
+      "corpus": "fixtures/corpus-clean.json",
+      "expect": {
+        "board_state": "rendered",
+        "groups_order": ["lattice-quantizer", "aurora-scheduler"],
+        "count_sort_order_would_be": ["aurora-scheduler", "lattice-quantizer"],
+        "html_forbid": ["leaderboard", "scoreboard", "ranking", "winner", "ranked by", "score-sorted", "(?<!creator_)\\bverif"],
+        "states_json_forbid": ["\"score"],
+        "counts_are_list_attached": true
+      }
+    },
+    {
+      "id": "wv-09",
+      "name": "self-identification: footer carries the weaver's own key + asserted on_behalf_of",
+      "mode": "offline",
+      "corpus": "fixtures/corpus-clean.json",
+      "expect": {
+        "board_state": "rendered",
+        "html_contains_from_opts": ["weaver-key", "on-behalf-of"],
+        "html_contains": ["this board was woven (read-only) by", "asserted only"],
+        "missing_identification_fails_vector": true
+      }
+    },
+    {
+      "id": "wv-10",
+      "name": "negative result renders UN-DIMMED (ruled-out is a protected class)",
+      "mode": "offline",
+      "corpus": "fixtures/corpus-clean.json",
+      "expect": {
+        "board_state": "rendered",
+        "per_entry_where": { "outcome": "ruled-out", "reader": "reader-pass" },
+        "html_contains": ["NEGATIVE RESULT (ruled-out) — rendered at full weight", ".card{opacity:1}", "RULED OUT"],
+        "html_forbid": ["dimmed", "faded", "muted", "opacity:0", "opacity: .", "opacity: 0"]
+      }
+    },
+    {
+      "id": "wv-11",
+      "name": "unmatched lend renders asserted-only, never verified-flavoured",
+      "mode": "offline",
+      "corpus": "fixtures/corpus-clean.json",
+      "expect": {
+        "board_state": "rendered",
+        "unmatched_count": 2,
+        "unmatched_agent": "agent-3",
+        "html_contains": ["asserted only — no matching lend record found by this reader"],
+        "matched_phrasing_count": 5,
+        "unmatched_never_gets": ["matched by reader", "KEY CONTROL AT INGEST (reader re-check PASS, key:ed25519)</span> <span class=\"gw\">gateway asserts: creator_verified=true <em>(the gateway's assertion — not this reader's judgement)</em></span>\n  <p>depositor"]
+      }
+    }
+  ]
+}

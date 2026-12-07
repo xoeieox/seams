@@ -1,0 +1,26 @@
+{
+  "human-a": {
+    "node_key": "key:ed25519:w2vk15lU0pKoiv8443x5jQ+R9rtlMbyf0Ea4SdW2OZs=",
+    "key_file": "test-keys/w2vk15lU.ed25519.key"
+  },
+  "human-b": {
+    "node_key": "key:ed25519:v2dDPE5EFUuwCl5An5stny7S8ewMP/QSsn8wHFSEvnk=",
+    "key_file": "test-keys/v2dDPE5E.ed25519.key"
+  },
+  "agent-1": {
+    "node_key": "key:ed25519:216qJ3dq/c1Xj6xputpYumyxmldP5LuJHKwvjzSMyCg=",
+    "key_file": "test-keys/216qJ3dq.ed25519.key"
+  },
+  "agent-2": {
+    "node_key": "key:ed25519:vi0QgoTj3MxG8PBrKJSd3PgKrquFD6z171+UCI7Zp0Q=",
+    "key_file": "test-keys/vi0QgoTj.ed25519.key"
+  },
+  "agent-3": {
+    "node_key": "key:ed25519:/ikz+lZOeqNKdP5KVORWM46rTdLyreG1dfVaG0xcnxg=",
+    "key_file": "test-keys/ikz+lZO.ed25519.key"
+  },
+  "weaver-1": {
+    "node_key": "key:ed25519:JCl2iBS6+FpnukOodpJ6W0aXSOjPSrJ+G8amm3EKie8=",
+    "key_file": "test-keys/JCl2iBS6.ed25519.key"
+  }
+}
