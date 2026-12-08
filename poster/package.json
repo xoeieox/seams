@@ -1,0 +1,17 @@
+{
+  "name": "seams-poster",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Seams social-push poster: compose once, consent-gated publish to Reddit/Fediverse/Nostr, pointer-row deposit. Spec: 2026-11-24-seams-social-push-spec-glm.md v2-final + signed-consent law (Erah 2026-12-06).",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "bin": { "poster": "./poster.mjs" },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "rehearsal": "node poster.mjs rehearsal --fresh"
+  },
+  "dependencies": {
+    "nostr-tools": "^2.26.1",
+    "ws": "^8.18.0"
+  }
+}
