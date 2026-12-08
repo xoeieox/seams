@@ -13,6 +13,7 @@ import {
   validateHwkey, classifyHwkeyError, statusModel, flowSteps, hwkeyResultView, createPinVault,
 } from '../hwkey-core.mjs';
 import { runHwkey, reapHwkeySidecars, CHILD_ENV_ALLOWLIST } from '../hwkey-sidecar.mjs';
+import { sha256Hex } from '../hwkey-sign-core.mjs';
 import { serve, killed, jfetch, POSTJ, LAUNCHER } from './helpers.mjs';
 
 const OPTS = { allowProd: false, importDir: 'ops/hwkey-imports' };
@@ -34,6 +35,18 @@ function validBody(a) {
     register: { pubkey_hex: HEX64, agent_id: 'operator-hw', software_root_key_file: 'software-root.pem' },
     verify: { pubkey_hex: HEX64 },
     revoke: { pubkey_id: 'ed25519:' + 'A'.repeat(43), reason: 'rotated', software_root_key_file: 'software-root.pem' },
+    sign: (() => {
+      // the poster publish bundle (seams-launcher-sign-verb-v0): the digest is the launcher's own
+      // rehash of the frozen payload - the closed set must answer for the pinned-ceremony shape.
+      const payload = Buffer.from('{"content_id":"post:hello-world-0001"}', 'utf8');
+      return {
+        payload_b64: payload.toString('base64'),
+        content_id: 'post:hello-world-0001',
+        declared_digest: sha256Hex(new Uint8Array(payload)),
+        pubkey_hex: 'b642d75153c18f51131c7142801eb4702e1ec977e9ce3ab40b29986c62f84d12', // the pinned ceremony key
+        pinned_fingerprint: '0d40a055beabfbbcdb427a2c82cb34a2',
+      };
+    })(),
   }[a];
 }
 
