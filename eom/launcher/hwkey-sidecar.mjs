@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyHwkeyError } from './hwkey-core.mjs';
+export { classifyHwkeyError };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 

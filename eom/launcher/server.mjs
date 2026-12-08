@@ -30,6 +30,7 @@ import {
 } from './launcher-core.mjs';
 import { validateHwkey, createPinVault } from './hwkey-core.mjs';
 import { runHwkey, reapHwkeySidecars, sweepHwkeyStrayRegistry } from './hwkey-sidecar.mjs';
+import { runSign } from './hwkey-sign.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
@@ -252,7 +253,7 @@ const server = http.createServer(async (req, res) => {
       const pinTok = hwkeyPin.beginStep();
       let r;
       try {
-        r = await runHwkey(action, built, {
+        const ceremonyOpts = {
           python: HWKEY_PYTHON, zephyrDir: HWKEY_ZEPHYR, keysDir: HWKEY_KEYS_DIR, module: HWKEY_MODULE,
           registryFile: opsFile('hwkey-sidecars.jsonl'), // round 2 (R1): durable spawn registry for the boot sweep
           // Round 2 (red-team R3): the step env is ALWAYS server-built - never undefined, so the
@@ -267,7 +268,15 @@ const server = http.createServer(async (req, res) => {
             ...(process.env.ZEPHYR_HUMAN_ROOT_ANCHOR ? { ZEPHYR_HUMAN_ROOT_ANCHOR: process.env.ZEPHYR_HUMAN_ROOT_ANCHOR } : {}),
             ...(process.env.ZEPHYR_HUMAN_ROOT_ANCHORS ? { ZEPHYR_HUMAN_ROOT_ANCHORS: process.env.ZEPHYR_HUMAN_ROOT_ANCHORS } : {}),
           },
-        });
+        };
+        // seams-launcher-sign-verb-v0 (2026-12-07): the poster publish ceremony goes through its
+        // dedicated sidecar half - sidecar-local raw-buffer rehash BEFORE any spawn, exactly one
+        // invocation (I3), fail-closed on the wrong key, asserted-only provenance record appended
+        // to the ops-dir sign ledger (public ids + signature bases only, I1). The setup verbs
+        // keep runningHwkey verbatim; the single python-spawn site (I4) is unchanged underneath.
+        r = built.sign === true
+          ? await runSign(built, { ...ceremonyOpts, recordFile: opsFile('hwkey-sign-records.jsonl') })
+          : await runHwkey(action, built, ceremonyOpts);
       } finally {
         hwkeyPin.endStep();
       }

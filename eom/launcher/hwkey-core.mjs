@@ -17,7 +17,20 @@
 //   - the PROD keys dir is refused UNLESS both gates hold (body.i_understand_this_is_prod === true
 //     AND server env SEAMS_HWKEY_ALLOW_PROD=1) — the keymint.py:52 _prod_guard_blocks precedent,
 //     enforced at the launcher edge before anything spawns. Dry-run is the default and the norm.
-export const HWKEY_ACTIONS = ['detect', 'provision', 'mint', 'pair', 'register', 'verify', 'status', 'revoke'];
+// 2026-12-07 (seams-launcher-sign-verb-v0): the poster-ceremony sign verb is a SEPARATE pure
+// module so the window/server/tests share ONE fingerprint+rehash implementation; hwkey-core only
+// routes it through the same closed-set edge. Circular-safe: hwkey-sign-core imports NOTHING.
+import { validateSignBundle } from './hwkey-sign-core.mjs';
+
+export const HWKEY_ACTIONS = ['detect', 'provision', 'mint', 'pair', 'register', 'verify', 'status', 'revoke', 'sign'];
+// 'sign' = the poster PUBLISH ceremony (2026-12-07, spec seams-launcher-sign-verb-v0, bound after
+// gate 7354ae9a): rehash the received canonical payload LOCALLY (never trust the sender hash),
+// display digest + locally-derived fingerprint, ONE touch, one Ed25519 signature, asserted-only
+// provenance record. Validation/rehash/fingerprint live in hwkey-sign-core.mjs (pure, shared
+// with the window); the ceremony half is hwkey-sign.mjs (sidecar-local raw-buffer rehash gate,
+// single spawn-site call, no retry, fail-closed on the wrong key). DISTINCT from the sibling
+// 'sign-version' custody-ledger verb (hwkey-sign-version-verb-v0): different ceremony, different
+// record schema, neither subsumes the other.
 // 'mint' = mint-proof-9a (2026-11-10 cold-key staging): the honest recovery verb for
 // GENERATED-UNPROVEN / key-no-cert / attrs-blind — fresh-process card read, certificate
 // materialization only, NEVER a key write. readback-9a stays INTERNAL to the CLI (hidden
@@ -201,6 +214,14 @@ export function validateHwkey(action, body = {}, opts = {}) {
       const argv = ['revoke-hardware-anchor', '--pubkey-id', body.pubkey_id,
         '--reason', body.reason, '--software-root-key-file', f];
       return withProd({ argv, timeoutMs: 20000 }, body, opts);
+    }
+
+    case 'sign': {
+      // poster publish ceremony (seams-launcher-sign-verb-v0): the WHOLE gate is the pure
+      // validator — closed-set bundle + rehash of the received bytes + local fingerprint pin —
+      // refusing BEFORE any display-and-touch. No prod surface: signing writes nothing (the
+      // touch is the gate), so withProd does not apply here by design.
+      return validateSignBundle(body, opts);
     }
 
     default:
