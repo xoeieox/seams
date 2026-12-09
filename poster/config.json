@@ -1,0 +1,18 @@
+{
+  "targets": ["reddit", "fediverse", "nostr"],
+  "reddit": { "default_subreddit": null },
+  "fediverse": {
+    "instance_url": "https://REPLACE_ME.example",
+    "max_toot_chars": 500,
+    "visibility": "public"
+  },
+  "nostr": {
+    "relays": ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.snort.social"]
+  },
+  "brix": { "deposit_dir": "/room/seams" },
+  "live_enabled": false,
+  "signer_pubkey_fingerprints": [],
+  "banned_words": [],
+  "banned_words_file": null,
+  "tool_version": "0.1.0"
+}

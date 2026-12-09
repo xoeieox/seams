@@ -1,0 +1,10 @@
+node_modules/
+state/
+test-ledger.jsonl
+ledger.jsonl
+test-artifacts/
+*.tmp-*
+.env
+# B7 ship-clean: live-phase state and throwaway verification files never ship
+*.provenance.json.tmp
+fe-limits.json

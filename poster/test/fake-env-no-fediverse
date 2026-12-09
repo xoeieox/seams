@@ -1,0 +1,9 @@
+# FAKE credentials for rehearsal/unit dry runs ONLY - obviously not real.
+# Dry runs never open a socket; these exist so every venue renders a complete
+# wire-call preview. Real secrets live in ~/.config/seams-poster/env (chmod 600).
+REDDIT_CLIENT_ID=FAKE-not-a-real-client-id
+REDDIT_CLIENT_SECRET=FAKE-n…cret
+REDDIT_USERNAME=seams-poster-rehearsal-fake
+REDDIT_PASSWORD=FAKE-n…word
+NOSTR_PRIVATE_KEY=07ce17…9137
+# (no FEDIVERSE_TOKEN - deliberate, for the resume demo)
