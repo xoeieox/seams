@@ -1,0 +1,10 @@
+/* Seams deposit walk - the 8-bit creature that walks as deposits land. */
+.sprite-walk { margin: 1.5rem 0; padding: 1rem 1.25rem; border: 1px solid var(--t-line); border-radius: var(--t-r-m); background: var(--t-panel); }
+.sprite-head { display: flex; align-items: baseline; gap: 0.5rem; font-family: var(--t-ui); }
+.sprite-title { font-weight: 600; color: var(--t-ink); letter-spacing: 0.01em; }
+.sprite-count { font-family: var(--t-keys); font-size: 1.35rem; color: var(--t-accent); line-height: 1; }
+.sprite-of { color: var(--t-muted); font-size: 0.85rem; }
+.sprite-scene { margin: 0.75rem 0 0.25rem; overflow-x: auto; }
+.sprite-canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+.sprite-label { font-family: var(--t-ui); font-size: 0.92rem; color: var(--t-ink); margin: 0.35rem 0 0; }
+.sprite-hint { font-family: var(--t-ui); font-size: 0.8rem; color: var(--t-muted); margin: 0.3rem 0 0; max-width: 60ch; }
