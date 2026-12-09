@@ -5,8 +5,8 @@ status: approved v1 (Erah GO 2026-12-09, mem key decision/shapes-md-match-test-p
 date: 2026-12-09
 author: neo (Lab seat)
 convention: Lapis/Products/Marble-Economy/Marble-Economy-and-Shapes-Convention.md (vault copy, 7711 B) + ratified SHAPES-convention functional-need extension (2026-11-22)
-register-examples: /room/research/2026-11-23-shapes-llama-swap-neo.md, /room/research/2026-11-23-shapes-commodity-set-neo.md
-exemplar: /data/git/act-of-imagination-working/SHAPES.md (reconciled draft 2026-11-24) + vault draft Lapis/Products/Act-of-Imagination/aoi-shapes-v1-2026-11-23.md
+register-examples: <canonical-room>/research/2026-11-23-shapes-llama-swap-neo.md, <canonical-room>/research/2026-11-23-shapes-commodity-set-neo.md
+exemplar: <canonical-git-root>/act-of-imagination-working/SHAPES.md (reconciled draft 2026-11-24) + vault draft Lapis/Products/Act-of-Imagination/aoi-shapes-v1-2026-11-23.md
 ---
 
 # SHAPES.md - seams (the consent-first attribution protocol)
@@ -16,7 +16,7 @@ A butcher's diagram of this codebase at three altitudes, per the SHAPES conventi
 ## 1. Header block
 
 - Shape names (this repo supplies six, S1-S6 below): `signed-consent-wire`, `fail-closed-deposit-gate`, `tamper-evident-attribution-log`, `dedicated-port-origin-posture`, `launcher-poster-ceremony`, `pre-touch-sign-verb`
-- Source: https://github.com/xoeieox/seams (public; default branch `main` per GitHub API, fetched 2026-12-09). The tree read for this doc is the BRIX working clone `/data/git/seams-working`, branch `eom-node-one`, at commit `15978f1b7bf34ade5044a31eaf8af023d370b430` ("docs: rename CLAUDE.md to AGENTS.md per owner ruling 2026-12-04; manifest regen"), verified live via `git ls-remote origin` on 2026-12-09. The bare origin `/data/git/seams.git` carries the same branches.
+- Source: https://github.com/xoeieox/seams (public; default branch `main` per GitHub API, fetched 2026-12-09). The tree read for this doc is the BRIX working clone `<canonical-git-root>/seams-working`, branch `eom-node-one`, at commit `15978f1b7bf34ade5044a31eaf8af023d370b430` ("docs: rename CLAUDE.md to AGENTS.md per owner ruling 2026-12-04; manifest regen"), verified live via `git ls-remote origin` on 2026-12-09. The bare origin `<canonical-git-root>/seams.git` carries the same branches.
 - Pin delta, stated honestly: the GitHub mirror's `eom-node-one` and `main` both stand at `49fbf5f3ee4c85f8cdb4d08063cb272fd7b35929` (pushed 2026-12-09T18:43:54Z), AHEAD of the BRIX clone's `15978f1`; the mirror's extra commits were not read this pass and the BRIX clone has not fetched them. This doc pins what was read: `15978f1` on BRIX `eom-node-one`.
 - Sign-verb branch: `feat/launcher-sign-verb-2026-12-07` at `b3163e502798643f7925e15abb633ae03f0d2092` ("manifest: regen per scripts/regen-manifest.sh for the sign verb files"), present on the BRIX origin only - it is NOT on the GitHub mirror as of this pass. S5/S6 are read at this branch tip; S1-S4 at `15978f1`.
 - License: **Apache-2.0** per the GitHub API `license.spdx_id` field (fetched 2026-12-09) and the `LICENSE` file at the pinned commit. Note: the copyright-holder line in the LICENSE file is still the unedited Apache template placeholder ("Copyright [yyyy] [name of copyright owner]") - the holder is unmarked in the tree.
@@ -99,7 +99,7 @@ Known gaps, stated: (1) The sign-verb branch was read at file level for `hwkey-s
 
 ## 8. Sources fetched
 
-All reads 2026-12-09, read-only, against the BRIX working clone `/data/git/seams-working` unless noted.
+All reads 2026-12-09, read-only, against the BRIX working clone `<canonical-git-root>/seams-working` unless noted.
 
 At `eom-node-one` @ `15978f1b7bf34ade5044a31eaf8af023d370b430`:
 - `README.md` (113 lines), `AGENTS.md` (19), `PROVENANCE.txt` (69, head 40), `LICENSE` (head + tail)
@@ -121,7 +121,7 @@ Host and external (2026-12-09):
 - mem.db rows: `incident/seams-origin-down-restore-2026-12-09`, `state/seams-origin-systemd-hardening-2026-12-04`, `state/seams-502-restore-2026-12-04`, `pointer/seams-ingress-repoint-vm-final-wave-2026-11-09`
 
 Convention and register (structure only):
-- `/data/git/inertia-vault-working/Lapis/Products/Marble-Economy/Marble-Economy-and-Shapes-Convention.md` (7711 B, full)
-- `/data/git/act-of-imagination-working/SHAPES.md` (10977 B, full)
-- `/data/git/inertia-vault-working/Lapis/Products/Act-of-Imagination/aoi-shapes-v1-2026-11-23.md` (head 60)
-- `/room/research/2026-11-23-shapes-llama-swap-neo.md` (head 50)
+- `<canonical-git-root>/inertia-vault-working/Lapis/Products/Marble-Economy/Marble-Economy-and-Shapes-Convention.md` (7711 B, full)
+- `<canonical-git-root>/act-of-imagination-working/SHAPES.md` (10977 B, full)
+- `<canonical-git-root>/inertia-vault-working/Lapis/Products/Act-of-Imagination/aoi-shapes-v1-2026-11-23.md` (head 60)
+- `<canonical-room>/research/2026-11-23-shapes-llama-swap-neo.md` (head 50)
