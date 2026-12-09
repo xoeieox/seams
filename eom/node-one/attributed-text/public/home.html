@@ -7,6 +7,7 @@
 <meta name="description" content="Seams - one shared page of text where every word keeps its author. Names here are claims; keys here are proof.">
 <title>Seams</title>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/sprite.css">
 </head>
 <body>
 <div class="home">
@@ -19,6 +20,17 @@
     <a class="home" href="https://github.com/xoeieox/seams" rel="noopener">GitHub ↗</a>
     <button class="themebtn" id="theme" type="button" aria-label="Switch light or dark theme">◐</button>
   </nav>
+
+  <section class="sprite-walk" aria-label="Deposit walk">
+    <div class="sprite-head">
+      <span class="sprite-title">The deposit walk</span>
+      <span class="sprite-count" id="sprite-count">0</span>
+      <span class="sprite-of">deposits</span>
+    </div>
+    <div class="sprite-scene" id="sprite-scene"></div>
+    <p class="sprite-label" id="sprite-label">No deposits yet - the creature waits at the left edge.</p>
+    <p class="sprite-hint">Every signed deposit walks this creature one step right. Eight steps cross the whole walk; after that it evolves with each new deposit. Deposit anything - the walk only cares that you did.</p>
+  </section>
 
   <section id="window" aria-live="polite">
     <div class="wnd">
@@ -87,5 +99,6 @@
 
 </div>
 <script src="/home.js"></script>
+<script src="/sprite.js"></script>
 </body>
 </html>
