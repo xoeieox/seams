@@ -27,7 +27,7 @@ import { parseFrontmatter } from "./lib/frontmatter.mjs";
 import { renderAll, RenderError } from "./lib/render.mjs";
 import { Ledger } from "./lib/ledger.mjs";
 import { lintGate, loadBannedWords } from "./lib/lint.mjs";
-import { buildSignPayload, loadPrivateKey, signPayload, verifySignature, pubKeyHex, generateTestKeyPair, validateTier, sha256hex, fingerprintPubkey, LIVE_TIERS } from "./lib/sign.mjs";
+import { buildSignPayload, loadPrivateKey, signPayload, verifySignature, verifySignatureDigest, digestOfPayload, pubKeyHex, generateTestKeyPair, validateTier, sha256hex, fingerprintPubkey, LIVE_TIERS } from "./lib/sign.mjs";
 import { writeTestArtifact, verifyArtifact, depositArtifactToBrix, buildDepositRow } from "./lib/deposit.mjs";
 import { reddit } from "./lib/reddit.mjs";
 import { fediverse, loadFediverseLimit } from "./lib/fediverse.mjs";
@@ -36,11 +36,20 @@ import { scrub } from "./lib/scrub.mjs";
 
 const ADAPTERS = { reddit, fediverse, nostr };
 
+// ---------- test-isolation hooks (seams-poster-two-phase-confirm-v0 battery) ----------
+// The integration rows drive cmdStageConfirm/cmdPublish through a dedicated state root + test
+// config so they never touch the shared rehearsal state. Null => the real BASE_DIR/config.json
+// (every existing caller is unchanged).
+const TEST_HOOKS = { stateRoot: null, configPath: null };
+function _setTestHooks({ stateRoot = null, configPath = null } = {}) { TEST_HOOKS.stateRoot = stateRoot; TEST_HOOKS.configPath = configPath; }
+function _resetTestHooks() { TEST_HOOKS.stateRoot = null; TEST_HOOKS.configPath = null; }
+function rootDir() { return TEST_HOOKS.stateRoot ?? BASE_DIR; }
+
 // ---------- helpers ----------
 function sha256File(path) { return createHash("sha256").update(readFileSync(path)).digest("hex"); }
 function nowIso() { return new Date().toISOString(); }
-function statePath(name) { return `${BASE_DIR}/state/${name}`; }
-function ledgerPath(dryRun) { return dryRun ? `${BASE_DIR}/test-ledger.jsonl` : `${BASE_DIR}/ledger.jsonl`; }
+function statePath(name) { return `${rootDir()}/state/${name}`; }
+function ledgerPath(dryRun) { return dryRun ? `${rootDir()}/test-ledger.jsonl` : `${rootDir()}/ledger.jsonl`; }
 
 function resolvePostPath(p) {
   const abs = resolve(BASE_DIR, p);
@@ -88,7 +97,7 @@ function prepare(file) {
   const abs = resolvePostPath(file);
   const bytes = readFileSync(abs);
   const { data, body } = parseFrontmatter(bytes.toString("utf8"));
-  const config = loadConfig();
+  const config = loadConfig(TEST_HOOKS.configPath ?? undefined);
   // B6 (cor#F4): the renderer consumes the OBSERVED instance limit when doctor
   // has persisted one (state/fe-limits.json); static config is a fallback only.
   const feLimit = loadFediverseLimit(config, statePath("fe-limits.json"));
@@ -130,12 +139,23 @@ function consentGate({ file, confirmPrefix, contentId, staged }) {
 // The signing key must come from the operator's env FILE (SEAMS_SIGNING_KEY_FILE
 // in the --env file): an ambient process-env PEM is an agent-controllable
 // surface and is refused on live (B3).
-function liveGate({ config, envFile, tier }) {
+function liveGate({ config, envFile, tier, launcherBundle }) {
   const problems = [];
   if (config.live_enabled !== true) problems.push("config.live_enabled is not true (this phase: false)");
   if (process.env.SEAMS_LIVE_APPROVED !== "1") problems.push("SEAMS_LIVE_APPROVED!=1 (Erah's per-run live-approval anchor for the gated venue test)");
   const perms = envPermsWarn(envFile);
   if (perms.length) problems.push(...perms);
+  if (launcherBundle) {
+    // Two-phase launcher path (seams-poster-two-phase-confirm-v0): the tier/key_source/alg come
+    // from the launcher's returned fields (structural checks). The fingerprint PIN is enforced at
+    // verify-before-fire (verifyLauncherBundle), which writes the B4 refusal row - the gate does not
+    // double-enforce it here, so an unpinned key dies LOUD at the verify boundary with a row.
+    if (launcherBundle.signature_tier !== "hardware-key") problems.push(`launcher bundle signature_tier ${JSON.stringify(launcherBundle.signature_tier)} refused - the hardware ceremony tier is hardware-key`);
+    if (launcherBundle.key_source !== "launcher-touch") problems.push(`launcher bundle key_source ${JSON.stringify(launcherBundle.key_source)} refused - hardware-key tier may ONLY be asserted when key_source=launcher-touch`);
+    if (launcherBundle.signature_alg !== "ed25519") problems.push(`launcher bundle signature_alg ${JSON.stringify(launcherBundle.signature_alg)} refused - the ceremony alg is ed25519`);
+    if (process.env.SEAMS_LIVE_ALLOW_AGENT_AFFIRMED === "1") problems.push("SEAMS_LIVE_ALLOW_AGENT_AFFIRMED is set but that channel was removed (A2): live agent-affirmed is refused unconditionally - unset the env; it has no effect");
+    return problems;
+  }
   if (!tier) problems.push(`no signing tier given (--tier ${LIVE_TIERS.join("|")})`);
   else if (!LIVE_TIERS.includes(tier)) problems.push(`live tier ${JSON.stringify(tier)} refused - live is restricted to operator tiers ${LIVE_TIERS.join("|")} (agent-affirmed is a dry-run-only consent tier; the SEAMS_LIVE_ALLOW_AGENT_AFFIRMED channel was removed per A2 hardening)`);
   else if (process.env.SEAMS_LIVE_ALLOW_AGENT_AFFIRMED === "1") problems.push("SEAMS_LIVE_ALLOW_AGENT_AFFIRMED is set but that channel was removed (A2): live agent-affirmed is refused unconditionally - unset the env; it has no effect");
@@ -170,6 +190,151 @@ function cmdStage({ file }) {
   return { contentId };
 }
 
+// ---------- stage-confirm (two-phase confirm, P1) ----------
+// The freeze act: after `stage`, the operator runs `stage-confirm` to FREEZE the canonical payload
+// (content_id + venue hashes + consent + ts) and EMIT the handoff bundle for the launcher. The
+// bundle is the launcher's validateSignBundle input contract (eom/launcher/hwkey-sign-core.mjs on
+// the sibling branch): {payload_b64, content_id, declared_digest, pubkey_hex, pinned_fingerprint,
+// serial?, display?}. The launcher re-hashes the received bytes ITSELF, displays digest+fingerprint,
+// Erah touches, the on-device Ed25519 signature returns over the RAW DIGEST, and
+// `publish --from-launcher` verifies it over the frozen bytes before any fire. The freeze is
+// immutable: the signature is bound to these exact bytes (mutating the payload breaks the verify).
+function cmdStageConfirm({ file }) {
+  const { data, body, config, rendered, contentId } = prepare(file);
+  const rel = relative(BASE_DIR, resolvePostPath(file));
+  const staged = loadStaged();
+  const fail = (m) => { throw new Error(`stage-confirm REFUSED: ${m}`); };
+  if (!staged) fail("no staged manifest - run `poster stage` first (stage-confirm is the freeze act after stage)");
+  if (staged.file !== rel) fail(`staged manifest is for ${staged.file}, not ${rel} - stage the file you mean to freeze`);
+  if (staged.sha256 !== contentId) fail("file changed since staging (hash mismatch) - re-stage and re-review");
+  const stale = stagedFreshnessWarning(staged);
+  if (stale) fail(stale);
+  const targets = targetsFor(config, data);
+  const lint = lintGate({ config, baseDir: BASE_DIR, texts: { canonical: body, ...rendered }, stage: "stage-confirm" });
+  if (!lint.ok) fail(`lint REFUSED: ${lint.note}`);
+  // the confirm prefix the operator will type at publish (stage prints this exact prefix)
+  const confirmPrefix = contentId.slice(0, 12);
+  const ts = nowIso();
+  // FREEZE the canonical payload (the exact bytes the launcher signs the digest of)
+  const payload = buildSignPayload({ contentId, file: rel, title: data.title, targets, confirmPrefix, rendered, ts, toolVersion: TOOL_VERSION, dryRun: false });
+  const digest = digestOfPayload(payload); // raw 32 digest bytes, hex
+  const payload_b64 = Buffer.from(payload, "utf8").toString("base64");
+  // the pinned hardware key material (config; cross-validated at load by validateConfig)
+  const pubkey_hex = config.hardware_signer_pubkey_hex;
+  if (typeof pubkey_hex !== "string" || !/^[0-9a-f]{64}$/.test(pubkey_hex)) fail("config.hardware_signer_pubkey_hex missing/malformed - the pinned hardware pubkey is required to emit the handoff bundle");
+  const pinned_fingerprint = fingerprintPubkey(pubkey_hex);
+  const allow = config.signer_pubkey_fingerprints;
+  if (!Array.isArray(allow) || !allow.includes(pinned_fingerprint)) fail(`hardware pubkey fingerprint ${pinned_fingerprint} is not pinned in config.signer_pubkey_fingerprints - pin the operator key before the ceremony`);
+  const serial = config.hardware_signer_serial;
+  const hasSerial = typeof serial === "string" && /^[0-9]{4,12}$/.test(serial);
+  const rendered_sha256 = Object.fromEntries(targets.map((t) => [t, sha256hex(rendered[t])]));
+  const bundle = {
+    payload_b64, content_id: contentId, declared_digest: digest, pubkey_hex, pinned_fingerprint,
+    ...(hasSerial ? { serial } : {}),
+    display: { content_id: contentId.slice(0, 12), digest: digest.slice(0, 12), fingerprint: pinned_fingerprint },
+  };
+  const frozen = {
+    v: 1, file: rel, content_id: contentId, sha256: contentId, digest, payload, payload_b64,
+    targets, rendered_sha256, confirm_prefix: confirmPrefix, ts, tool_version: TOOL_VERSION,
+    pubkey_hex, pinned_fingerprint, ...(hasSerial ? { serial } : {}), bundle,
+  };
+  mkdirSync(`${rootDir()}/state`, { recursive: true });
+  writeFileSync(statePath("frozen.json"), JSON.stringify(frozen, null, 2) + "\n");
+  writeFileSync(statePath("handoff-bundle.json"), JSON.stringify(bundle, null, 2) + "\n");
+  console.log(`stage-confirm ${rel}`);
+  console.log(`frozen content_id: ${contentId}`);
+  console.log(`frozen digest (sha256 of the canonical payload - the raw 32 bytes the key signs): ${digest}`);
+  console.log(`pinned hardware fingerprint: ${pinned_fingerprint}`);
+  console.log(`\n----- HANDOFF BUNDLE (give this to the launcher; it re-hashes the bytes itself) -----\n${JSON.stringify(bundle, null, 2)}`);
+  console.log(`\nfrozen -> state/frozen.json | bundle -> state/handoff-bundle.json`);
+  console.log(`after the launcher touch ceremony returns its signature, run: poster publish ${rel} --confirm ${confirmPrefix} --from-launcher <returned-fields.json>`);
+  return { contentId, digest, frozen, bundle };
+}
+
+// ---------- normalize the launcher's returned fields ----------
+// submit-publish accepts the ceremony's returned fields. The accept file is EITHER the poster-shaped
+// closed set {signature, signature_pubkey, signature_alg, signature_tier, key_source,
+// key_pubkey_fingerprint} OR the raw launcher response body (whose `record` carries signature_hex /
+// pubkey_hex / pubkey_fingerprint); the raw body is mapped to the poster-shaped fields here.
+function normalizeLauncherReturn(raw) {
+  if (raw && typeof raw === "object" && raw.record && typeof raw.record === "object") {
+    const rec = raw.record;
+    return {
+      signature: rec.signature_hex,
+      signature_pubkey: rec.pubkey_hex,
+      signature_alg: "ed25519",
+      signature_tier: "hardware-key",
+      key_source: "launcher-touch",
+      key_pubkey_fingerprint: rec.pubkey_fingerprint,
+    };
+  }
+  return {
+    signature: raw?.signature,
+    signature_pubkey: raw?.signature_pubkey,
+    signature_alg: raw?.signature_alg,
+    signature_tier: raw?.signature_tier,
+    key_source: raw?.key_source,
+    key_pubkey_fingerprint: raw?.key_pubkey_fingerprint,
+  };
+}
+
+// ---------- verify-before-fire (two-phase confirm, P1) ----------
+// submit-publish's verify half: accept the launcher's returned fields, verify the signature over
+// the FROZEN bytes (THE DIGEST SEAM - the signature is over the raw 32 digest bytes, NOT the payload
+// string) against the PINNED fingerprint, BEFORE any fire. Mismatch = fail-closed refusal row (B4);
+// the fire never half-happens. Returns {ok:true, ...} on pass, {ok:false, refused, refusalName,
+// reason} on refusal (and writes the refusal row to the ledger).
+function verifyLauncherBundle({ config, frozen, accept, contentId, rendered, targets, staged, confirmPrefix, ledger, dryRun = false }) {
+  const refuse = (refusalName, reason) => {
+    const row = {
+      kind: "canonical", type: "refusal", ts: nowIso(), content_id: contentId,
+      file: frozen?.file ?? null, reason, stage: "verify-before-fire",
+      signature_pubkey: typeof accept?.signature_pubkey === "string" ? accept.signature_pubkey : null,
+      key_pubkey_fingerprint: typeof accept?.key_pubkey_fingerprint === "string" ? accept.key_pubkey_fingerprint : null,
+      digest: typeof frozen?.digest === "string" ? frozen.digest : null,
+      ...(dryRun ? { dry_run: true } : {}),
+    };
+    if (ledger) ledger.append(row);
+    return { ok: false, refused: "verify-before-fire", refusalName, reason };
+  };
+  // 1. the accept file's closed set + honesty law (P3-fold): hardware-key tier ONLY when
+  //    key_source=launcher-touch; the ceremony alg is ed25519; the ceremony tier is hardware-key.
+  if (!accept || typeof accept !== "object") return refuse("accept-missing", "no launcher return fields accepted (expected {signature, signature_pubkey, signature_alg, signature_tier, key_source, key_pubkey_fingerprint})");
+  if (accept.signature_alg !== "ed25519") return refuse("alg-not-ed25519", `launcher return signature_alg ${JSON.stringify(accept.signature_alg)} refused - the ceremony alg is ed25519`);
+  if (accept.signature_tier !== "hardware-key") return refuse("tier-not-hardware-key", `launcher return signature_tier ${JSON.stringify(accept.signature_tier)} refused - the hardware ceremony tier is hardware-key`);
+  if (accept.key_source !== "launcher-touch") return refuse("key-source-not-launcher-touch", `launcher return key_source ${JSON.stringify(accept.key_source)} refused - hardware-key tier may ONLY be asserted when key_source=launcher-touch (the tier-declared-not-proven finding, made structural)`);
+  if (typeof accept.signature !== "string" || !/^[0-9a-f]{128}$/.test(accept.signature)) return refuse("signature-malformed", "launcher return signature is not 128-hex");
+  if (typeof accept.signature_pubkey !== "string" || !/^[0-9a-f]{64}$/.test(accept.signature_pubkey)) return refuse("pubkey-malformed", "launcher return signature_pubkey is not 64-hex");
+  // 2. the frozen state must exist and bind this content
+  if (!frozen || typeof frozen !== "object") return refuse("frozen-missing", "no frozen payload - run `poster stage-confirm` before submit-publish");
+  if (frozen.content_id !== contentId) return refuse("content-id-divergence", `frozen payload content_id ${frozen.content_id} != the file's ${contentId} - the freeze is for a different post`);
+  // 3. the typed confirm must match the frozen payload's consent prefix (the freeze binds it)
+  if (frozen.confirm_prefix !== confirmPrefix) return refuse("confirm-prefix-divergence", `typed --confirm ${confirmPrefix} != the frozen payload's confirm_prefix ${frozen.confirm_prefix} - confirm the exact payload the launcher signed`);
+  // 4. A1 consent-to-bytes: the signed venue hashes == the bytes about to fire == the staged hashes
+  try {
+    assertRenderedMatchesSignedAndStaged({ signedPayload: frozen.payload, rendered, targets, staged, dryRun });
+  } catch (e) {
+    return refuse("consent-to-bytes", e.message);
+  }
+  // 5. THE DIGEST SEAM: digest = sha256(frozen payload); the signature verifies over the RAW DIGEST
+  //    BYTES (not the payload string). A payload-string signature would fail here.
+  const digest = digestOfPayload(frozen.payload);
+  if (digest !== frozen.digest) return refuse("digest-mismatch", `frozen payload re-hash ${digest} != the frozen digest ${frozen.digest} - the frozen bytes moved`);
+  if (!verifySignatureDigest(accept.signature_pubkey, digest, accept.signature)) return refuse("signature-invalid-over-digest", "the signature does NOT verify over the raw 32 digest bytes of the frozen payload - forged, tampered, or signed over the wrong bytes");
+  // 6. the fingerprint pin: the accept's fingerprint agrees with its own pubkey AND is pinned in config
+  const fp = fingerprintPubkey(accept.signature_pubkey);
+  if (!fp) return refuse("pubkey-malformed", "fingerprint derivation failed");
+  if (fp !== accept.key_pubkey_fingerprint) return refuse("fingerprint-self-mismatch", `the accept's key_pubkey_fingerprint ${accept.key_pubkey_fingerprint} != the fingerprint derived from its own pubkey ${fp}`);
+  const allow = config.signer_pubkey_fingerprints;
+  if (!Array.isArray(allow) || !allow.includes(fp)) return refuse("fingerprint-unpinned", `signer pubkey fingerprint ${fp} is NOT in config.signer_pubkey_fingerprints - live refuses unlisted keys (the P2 allowlist pin)`);
+  // 7. PASS
+  return {
+    ok: true, signature: accept.signature, pubHex: accept.signature_pubkey,
+    tier: "hardware-key", keySource: "launcher-touch", keyFingerprint: fp,
+    signedPayload: frozen.payload, ts: frozen.ts, digest,
+  };
+}
+
 /**
  * A1 CONSENT-TO-BYTES BINDING (sec#1 / cor#F1): the signed payload's venue
  * hashes must equal (a) what the staged manifest recorded at review time and
@@ -200,7 +365,7 @@ function assertRenderedMatchesSignedAndStaged({ signedPayload, rendered, targets
 }
 
 // ---------- publish ----------
-async function cmdPublish({ file, confirmPrefix, dryRun, only, tier, envPath, quiet, resumeFrom, forcedTargets }) {
+async function cmdPublish({ file, confirmPrefix, dryRun, only, tier, envPath, quiet, resumeFrom, forcedTargets, fromLauncher }) {
   const log = quiet ? () => {} : (...a) => console.log(...a);
   const { abs, bytes, data, body, config, rendered, contentId } = prepare(file);
   const rel = relative(BASE_DIR, abs);
@@ -210,11 +375,22 @@ async function cmdPublish({ file, confirmPrefix, dryRun, only, tier, envPath, qu
   consentGate({ file: rel, confirmPrefix, contentId, staged });
   log("consent gate: PASS (staged hash == file hash == --confirm prefix)");
 
-  // 2. live gate (live mode only): this phase fail-closed by default
+  // 2. live gate (live mode only): this phase fail-closed by default.
+  // Two-phase confirm: --from-launcher carries the launcher's returned fields; the live gate takes
+  // their structural tier/key_source/alg, and verify-before-fire does the cryptographic verify.
   const envFile = loadEnvFile(envPath);
+  let launcherAccept = null;
+  if (fromLauncher) {
+    if (dryRun) throw new Error("submit-publish (--from-launcher) is a LIVE path - the hardware ceremony produces a live signature; a dry run signs with a throwaway test key");
+    if (resumeFrom) throw new Error("submit-publish (--from-launcher) and resume are mutually exclusive - a resume reuses the intent row's persisted signature, it does not accept a new one");
+    let raw;
+    try { raw = JSON.parse(readFileSync(resolve(process.cwd(), fromLauncher), "utf8")); }
+    catch (e) { throw new Error(`submit-publish refused: the --from-launcher file is unreadable JSON (${e.message})`); }
+    launcherAccept = normalizeLauncherReturn(raw);
+  }
   const effTier = dryRun ? "agent-affirmed" : tier;
   if (!dryRun) {
-    const problems = liveGate({ config, envFile, tier: effTier });
+    const problems = liveGate({ config, envFile, tier: effTier, launcherBundle: launcherAccept });
     if (problems.length) {
       console.error("LIVE PUBLISH REFUSED (fail closed):");
       for (const p of problems) console.error(`  - ${p}`);
@@ -266,8 +442,14 @@ async function cmdPublish({ file, confirmPrefix, dryRun, only, tier, envPath, qu
     pubHex = ip.signature_pubkey;
     effTierFinal = ip.signature_tier;
     ts = ip.ts;
-    // signature must still verify against the persisted payload bytes
-    if (!verifySignature(pubHex, signedPayload, signature)) {
+    // signature must still verify against the persisted payload bytes. A launcher-touch row's
+    // signature is over the RAW DIGEST (the digest seam), so it verifies over the digest; a PEM
+    // row's signature is over the payload string and verifies over the payload string.
+    const resumeIsLauncher = ip.key_source === "launcher-touch";
+    const resumeOk = resumeIsLauncher
+      ? verifySignatureDigest(pubHex, digestOfPayload(signedPayload), signature)
+      : verifySignature(pubHex, signedPayload, signature);
+    if (!resumeOk) {
       throw new Error("resume refused: persisted signed payload does NOT verify against its own signature - ledger integrity problem; run doctor --verify");
     }
     if (dryRun !== !!ip.dry_run) {
@@ -290,48 +472,45 @@ async function cmdPublish({ file, confirmPrefix, dryRun, only, tier, envPath, qu
     keySource = "reused-intent-payload";
     keyFingerprint = fingerprintPubkey(pubHex);
     log(`resume: reusing intent row's signed payload (payload_sha=${sha256hex(signedPayload).slice(0, 16)}... sig verifies)`);
-  } else {
+  } else if (dryRun) {
+    // dry run: throwaway test key, agent-affirmed tier (unchanged - the PEM sign half is a
+    // dry-run/test facility; it may NOT produce a live row).
     ts = nowIso();
     signedPayload = buildSignPayload({ contentId, file: rel, title: data.title, targets, confirmPrefix, rendered, ts, toolVersion: TOOL_VERSION, dryRun });
-    if (dryRun) {
-      const kp = generateTestKeyPair();
-      keyObj = kp.privateKey; pubHex = kp.pubHex;
-      effTierFinal = validateTier("agent-affirmed", { dryRun: true });
-      keySource = "throwaway-test-key";
-      keyFingerprint = fingerprintPubkey(pubHex);
-    } else {
-      // B3 (sec#6): file-wins; ambient SEAMS_SIGNING_KEY_PEM in the process env is
-      // REFUSED on live (also enforced in liveGate). Only the env FILE supplies keys.
-      if (process.env.SEAMS_SIGNING_KEY_PEM) {
-        throw new Error("signing: SEAMS_SIGNING_KEY_PEM in the process environment is refused (B3): put SEAMS_SIGNING_KEY_FILE in the chmod-600 env file - ambient PEM silently overrides the audited file");
-      }
-      if (envFile.env.SEAMS_SIGNING_KEY_PEM) {
-        throw new Error("signing: SEAMS_SIGNING_KEY_PEM in the env file is deprecated (B3): use SEAMS_SIGNING_KEY_FILE pointing at a chmod-600 PEM outside the tool dir");
-      }
-      const keyFile = envFile.env.SEAMS_SIGNING_KEY_FILE ?? process.env.SEAMS_SIGNING_KEY_FILE;
-      keyObj = loadPrivateKey({ keyFile });
-      pubHex = pubKeyHex(keyObj);
-      effTierFinal = validateTier(effTier, { dryRun: false });
-      // A2: key provenance + allowlist enforcement, recorded in the deposit row.
-      keyFingerprint = fingerprintPubkey(pubHex);
-      let kmode = null;
-      try { kmode = (statSync(keyFile).mode & 0o777).toString(8); } catch { /* path already validated by loadPrivateKey */ }
-      keySource = `env-file:${kmode ?? "?"}`;
-      const allow = config.signer_pubkey_fingerprints;
-      if (!Array.isArray(allow) || !allow.includes(keyFingerprint)) {
-        throw new Error(`signing: signer pubkey fingerprint ${keyFingerprint} is NOT in config.signer_pubkey_fingerprints - live refuses unlisted keys (A2). Pin the operator key's fingerprint in config.json.`);
-      }
-      log(`signing key: source=${keySource} fingerprint=${keyFingerprint}`);
-    }
-  }
-  if (!resumeFrom) {
+    const kp = generateTestKeyPair();
+    keyObj = kp.privateKey; pubHex = kp.pubHex;
+    effTierFinal = validateTier("agent-affirmed", { dryRun: true });
+    keySource = "throwaway-test-key";
+    keyFingerprint = fingerprintPubkey(pubHex);
     const signature2 = signPayload(keyObj, signedPayload);
     if (!verifySignature(pubHex, signedPayload, signature2)) throw new Error("signing: self-verification failed - aborting before any write");
     signature = signature2;
-  }
-  // A1 (cor#F1 fix-a): before any fire - signed venues == staged rendered hashes == bytes about to fire.
-  if (!resumeFrom) {
+    // A1 (cor#F1 fix-a): before any fire - signed venues == staged rendered hashes == bytes about to fire.
     assertRenderedMatchesSignedAndStaged({ signedPayload, rendered, targets, staged, dryRun });
+  } else if (launcherAccept) {
+    // LIVE two-phase path: verify the launcher's return over the FROZEN bytes BEFORE any fire.
+    // THE DIGEST SEAM: the signature is over the raw 32 digest bytes of the frozen payload, not the
+    // payload string. Mismatch = fail-closed refusal row (B4); the fire never half-happens.
+    const frozenPath = statePath("frozen.json");
+    if (!existsSync(frozenPath)) throw new Error("submit-publish refused: no frozen payload - run `poster stage-confirm` before publish --from-launcher");
+    const frozen = JSON.parse(readFileSync(frozenPath, "utf8"));
+    const v = verifyLauncherBundle({ config, frozen, accept: launcherAccept, contentId, rendered, targets, staged, confirmPrefix, ledger, dryRun: false });
+    if (!v.ok) {
+      console.error(`VERIFY-BEFORE-FIRE REFUSED (fail closed): ${v.reason}`);
+      console.error("Nothing fired; the refusal row is on the ledger. Re-run: stage-confirm -> launcher touch -> publish --from-launcher with the returned fields.");
+      return { ok: false, refused: "verify-before-fire", reason: v.reason, refusalName: v.refusalName };
+    }
+    ts = v.ts; signedPayload = v.signedPayload; signature = v.signature; pubHex = v.pubHex;
+    effTierFinal = v.tier; keySource = v.keySource; keyFingerprint = v.keyFingerprint;
+    log(`verify-before-fire: PASS (digest seam) tier=${effTierFinal} pubkey=${pubHex.slice(0, 16)}... payload_sha=${sha256hex(signedPayload).slice(0, 16)}... fingerprint=${keyFingerprint}`);
+  } else {
+    // LIVE without the launcher bundle: the PEM sign half is a dry-run/test facility and may NOT
+    // produce a live row (the tier-declared-not-proven finding, made structural). Live requires the
+    // two-phase ceremony. B4: write a refusal row and stop; the fire never half-happens.
+    const reason = "live publish requires the two-phase launcher ceremony: stage-confirm -> launcher touch -> publish --from-launcher <returned-fields>. The PEM sign half is a dry-run/test facility; it may NOT produce a live row.";
+    ledger.append({ kind: "canonical", type: "refusal", ts: nowIso(), content_id: contentId, file: rel, reason, stage: "two-phase-required", signature_pubkey: null, key_pubkey_fingerprint: null, digest: null });
+    console.error(`LIVE PUBLISH REFUSED (fail closed): ${reason}`);
+    return { ok: false, refused: "two-phase-required", reason };
   }
   log(`signed proof-of-intent: ed25519 tier=${effTierFinal} pubkey=${pubHex.slice(0, 16)}... payload_sha=${sha256hex(signedPayload).slice(0, 16)}...`);
 
@@ -875,6 +1054,7 @@ function parseArgs(argv) {
     else if (a === "--verify") args.verify = true;
     else if (a === "--fresh") args.fresh = true;
     else if (a === "--post") args.post = argv[++i];
+    else if (a === "--from-launcher") args.fromLauncher = argv[++i];
   }
   return { cmd, args };
 }
@@ -886,16 +1066,20 @@ if (isMain) try {
   let out;
   switch (cmd) {
     case "stage": out = cmdStage({ file: args._[0] }); break;
-    case "publish": out = await cmdPublish({ file: args._[0], confirmPrefix: args.confirm, dryRun: args.dryRun, only: args.only, tier: args.tier, envPath: args.env ? resolve(BASE_DIR, args.env) : undefined }); break;
+    case "stage-confirm": out = cmdStageConfirm({ file: args._[0] }); break;
+    case "publish": out = await cmdPublish({ file: args._[0], confirmPrefix: args.confirm, dryRun: args.dryRun, only: args.only, tier: args.tier, envPath: args.env ? resolve(BASE_DIR, args.env) : undefined, fromLauncher: args.fromLauncher ? resolve(BASE_DIR, args.fromLauncher) : undefined }); break;
     case "resume": out = await cmdResume({ contentId: args._[0], dryRun: args.dryRun, envPath: args.env ? resolve(BASE_DIR, args.env) : undefined }); break;
     case "doctor": out = await cmdDoctor({ net: args.net, verify: args.verify, envPath: args.env ? resolve(BASE_DIR, args.env) : undefined }); break;
     case "retract": out = cmdRetract({ contentId: args._[0], target: args._[1], note: args.note ?? "operator retract", dryRun: args.dryRun }); break;
     case "rehearsal": out = await cmdRehearsal({ post: args.post, envPath: args.env ? resolve(BASE_DIR, args.env) : undefined, fresh: args.fresh }); break;
     case "mint-fediverse": out = await cmdMintFediverse({ instance: args._[0] }); break;
     default:
-      console.log("usage: poster <stage|publish|resume|doctor|retract|rehearsal|mint-fediverse> [options]");
+      console.log("usage: poster <stage|stage-confirm|publish|resume|doctor|retract|rehearsal|mint-fediverse> [options]");
       console.log("  stage posts/<file>.md");
-      console.log("  publish posts/<file>.md --confirm <sha256-prefix8+> [--dry-run] [--tier hardware-key|launcher|pin|agent-affirmed] [--env <envfile>] [--only reddit,fediverse,nostr]");
+      console.log("  stage-confirm posts/<file>.md   (freeze the canonical payload + emit the launcher handoff bundle)");
+      console.log("  publish posts/<file>.md --confirm <sha256-prefix8+> [--dry-run] [--tier hardware-key|launcher|pin|agent-affirmed] [--env <envfile>] [--only reddit,fediverse,nostr] [--from-launcher <returned-fields.json>]");
+      console.log("    (--from-launcher is the two-phase submit-publish: verify the launcher's signature over the");
+      console.log("     frozen bytes - THE DIGEST SEAM - against the pinned fingerprint BEFORE any fire; live only)");
       console.log("  resume <content-id> [--dry-run]");
       console.log("  doctor [--net] [--verify]   (verify re-checks every ledger signature + artifact bytes)");
       console.log("  retract <content-id> <target> --note \"...\"");
@@ -910,4 +1094,4 @@ if (isMain) try {
 }
 
 // exported for the test suite (importing this module must not run the CLI)
-export { cmdPublish, cmdStage, cmdResume, cmdRehearsal, cmdDoctor, consentGate, liveGate, prepare, latestStatusMap, ledgerPath, assertRenderedMatchesSignedAndStaged, verifyLedgerDeep, resolvePostPath };
+export { cmdPublish, cmdStage, cmdStageConfirm, cmdResume, cmdRehearsal, cmdDoctor, consentGate, liveGate, prepare, latestStatusMap, ledgerPath, assertRenderedMatchesSignedAndStaged, verifyLedgerDeep, resolvePostPath, verifyLauncherBundle, normalizeLauncherReturn, _setTestHooks, _resetTestHooks };

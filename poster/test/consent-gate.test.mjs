@@ -64,7 +64,10 @@ test("A2: live agent-affirmed refused even with SEAMS_LIVE_ALLOW_AGENT_AFFIRMED=
 });
 
 test("A2: live operator tiers pass the tier check; unlisted fingerprint still gates", () => {
-  const cfg = { ...loadConfig(), live_enabled: true };
+  // the P2 allowlist pin (seams-poster-two-phase-confirm-v0) made the shipped config.json's
+  // signer_pubkey_fingerprints non-empty, so this row sets the allowlist EMPTY explicitly to keep
+  // testing its stated intent: an empty allowlist still gates a live publish.
+  const cfg = { ...loadConfig(), live_enabled: true, signer_pubkey_fingerprints: [] };
   process.env.SEAMS_LIVE_APPROVED = "1";
   try {
     const problems = liveGate({ config: cfg, envFile: { env: { SEAMS_SIGNING_KEY_FILE: "/x/key.pem" }, missing: false, mode: "600", path: "x" }, tier: "hardware-key" });

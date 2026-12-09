@@ -45,7 +45,7 @@ test("poster doctor runs offline-clean and reports lint pending-enumeration", ()
 
 test("usage exits 0 with no args, 2 with unknown command", () => {
   const out = execFileSync("node", ["poster.mjs"], { cwd: BASE_DIR, encoding: "utf8", timeout: 15000 });
-  assert.match(out, /usage: poster <stage\|publish\|resume\|doctor\|retract\|rehearsal\|mint-fediverse>/);
+  assert.match(out, /usage: poster <stage\|stage-confirm\|publish\|resume\|doctor\|retract\|rehearsal\|mint-fediverse>/);
   let code = 0;
   try { execFileSync("node", ["poster.mjs", "bogus"], { cwd: BASE_DIR, encoding: "utf8", stdio: "ignore", timeout: 15000 }); }
   catch (e) { code = e.status; }

@@ -118,6 +118,47 @@ export function verifySignature(pubHex, payloadStr, sigHex) {
   }
 }
 
+// ---- THE DIGEST-VERIFY SEAM (seams-poster-two-phase-confirm-v0) ----
+// zephyr sign-9a (the launcher's hardware ceremony) signs the RAW 32 DIGEST BYTES - sha256 of the
+// frozen canonical payload - NOT the payload string. verifySignature above verifies over the
+// payload STRING, so it REFUSES the genuine ceremony signature. The two-phase leg therefore must
+// honor the digest path: verify the signature over the raw digest bytes. B3 holds - this reuses
+// verifySignature's SPKI construction + the same cverify primitive (zero new crypto); the only
+// difference is the message bytes (the digest instead of the payload string).
+
+/** The digest the hardware ceremony signs: sha256 of the frozen canonical payload string, as
+ *  64-hex (= the raw 32 bytes zephyr sign-9a signs at physical touch). */
+export function digestOfPayload(payloadStr) {
+  return sha256hex(payloadStr);
+}
+
+const HEX64Digest = /^[0-9a-f]{64}$/;
+/** A5 format gate companion for the digest path: digest must be exactly 64-hex (32 raw bytes). */
+export function isWellFormedDigestMaterial(pubHex, digestHex, sigHex) {
+  return typeof pubHex === "string" && typeof digestHex === "string" && typeof sigHex === "string"
+    && HEX_PUB.test(pubHex) && HEX64Digest.test(digestHex) && HEX128.test(sigHex);
+}
+
+/** ALWAYS-BOOLEAN verify over the RAW 32 DIGEST BYTES (the bytes zephyr sign-9a signs). A5 format
+ *  gate: malformed hex/length yields false - never a throw, never a silent-truncation true. This
+ *  is the digest path the two-phase confirm honors; verifySignature (payload string) is NOT the
+ *  only path - a genuine hardware signature verifies HERE and FAILS verifySignature over the
+ *  payload string, and that divergence is exactly the seam this function honors. */
+export function verifySignatureDigest(pubHex, digestHex, sigHex) {
+  if (!isWellFormedDigestMaterial(pubHex, digestHex, sigHex)) return false;
+  try {
+    const spki = Buffer.concat([
+      Buffer.from("302a300506032b6570032100", "hex"), // Ed25519 SPKI prefix
+      Buffer.from(pubHex, "hex"),
+    ]);
+    const pub = createPublicKey({ key: spki, format: "der", type: "spki" });
+    const ok = cverify(null, Buffer.from(digestHex, "hex"), pub, Buffer.from(sigHex, "hex"));
+    return ok === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Fingerprint of a pubkey hex (first 16 bytes shown) for allowlists/logs. */
 export function fingerprintPubkey(pubHex) {
   if (!HEX_PUB.test(pubHex)) return null;

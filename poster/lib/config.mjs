@@ -8,6 +8,7 @@ import { readFileSync, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fingerprintPubkey } from "./sign.mjs";
 
 export const BASE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const TOOL_VERSION = "0.1.0";
@@ -30,6 +31,27 @@ export function validateConfig(cfg) {
     if (!Array.isArray(fps)) throw new Error("config: signer_pubkey_fingerprints must be an array of 32-hex fingerprints");
     for (const fp of fps) {
       if (!/^[0-9a-f]{32}$/.test(fp)) throw new Error(`config: signer_pubkey_fingerprints entry ${JSON.stringify(fp)} is not 32-hex (fingerprint = sha256(pubkey bytes).slice(0,32))`);
+    }
+  }
+  // P2 / two-phase confirm (seams-poster-two-phase-confirm-v0): the pinned hardware signer pubkey
+  // (raw 32 bytes, hex) + its YubiKey serial. The pubkey's fingerprint MUST be in
+  // signer_pubkey_fingerprints - a typo'd pubkey must not silently gate-open the ceremony bundle.
+  // Both are optional; when present they are validated closed-shape and cross-checked.
+  const hpk = cfg.hardware_signer_pubkey_hex;
+  if (hpk !== undefined) {
+    if (typeof hpk !== "string" || !/^[0-9a-f]{64}$/.test(hpk)) {
+      throw new Error(`config: hardware_signer_pubkey_hex ${JSON.stringify(hpk)} is not 64-hex (raw 32-byte Ed25519 pubkey)`);
+    }
+    const fp = fingerprintPubkey(hpk);
+    const allow = Array.isArray(fps) ? fps : [];
+    if (!fp || !allow.includes(fp)) {
+      throw new Error(`config: hardware_signer_pubkey_hex fingerprint ${fp} is not in signer_pubkey_fingerprints - the pinned hardware pubkey and the allowlist must agree`);
+    }
+  }
+  const hserial = cfg.hardware_signer_serial;
+  if (hserial !== undefined) {
+    if (typeof hserial !== "string" || !/^[0-9]{4,12}$/.test(hserial)) {
+      throw new Error(`config: hardware_signer_serial ${JSON.stringify(hserial)} is not 4-12 digits (a YubiKey serial is shown by Detect, never typed from memory)`);
     }
   }
   return true;
