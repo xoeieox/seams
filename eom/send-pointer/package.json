@@ -1,0 +1,11 @@
+{
+  "name": "send-pointer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The deposit vehicle for Seams: a zero-dependency Node 18+ CLI that mints an Ed25519 node key, composes and signs the canonical deposit body, emits it to the node-one origin once, and verifies it came back.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=18" }
+}

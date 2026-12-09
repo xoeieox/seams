@@ -80,6 +80,10 @@ fdd62c33c54968ffda2f44f838088ea5a61cfe9e265072bc42636fec1921b6df  eom/node-one/a
 a2311b9036e507092439f0fed5e9d25d262ede1ee9e4d8a66f7bafb2f6180fe8  eom/node-one/attributed-text/test/river.test.mjs
 996109547142d0ea6ea3f6733dbf347b5bf8e242b3ce20ec57ee224d5a9190db  eom/node-one/attributed-text/test/site-gates.test.mjs
 aec1a1b630950451e61fc9943c8775ffb3897852099c4a2003f0365d37fbd9b8  eom/node-one/attributed-text/test/timeline.test.mjs
+3c1cd08e473852025c370f67ac2f1741c03c4437ac8f5549370a677cd34da9a2  eom/send-pointer/README.md
+75425ac24055ac712517567fca0e7b695193772f2e0e45bd0a2dac6bc4d0329f  eom/send-pointer/package.json
+2d82cceb2deb11fe644d0d7a1e55e959be9543b09f20fedeaef43ff2c69578f9  eom/send-pointer/send-pointer.mjs
+521baab113592c25c149703a871cc733ccfcac99a3a5e1e2ba678ac2313624dc  eom/send-pointer/test/send-pointer.test.mjs
 8b4c6dfb7bdbab9927ebea5fd0291550c5b6df02f27206dff4d07e1c92b7ff62  handoffs/2026-11-10-MAC-FORGE-REPORT.md
 65dad25d79bebd4f651e101fdebbaa62d1aeb8cca782bfaf4290f72975923e8c  kit/README.md
 7020311aa30f4393e650705ceb388b01e8fc4daebf7b3bbddc1f5ad5b5daf995  kit/battle.py
