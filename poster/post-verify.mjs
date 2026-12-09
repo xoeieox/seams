@@ -136,14 +136,20 @@ for (const d of deposits) {
     }
   }
   if (!payload) { problems.push(`${where}: no payload matching signed_payload_sha256 - cannot verify`); continue; }
-  // ed25519 verify (independent of lib/sign.mjs)
+  // ed25519 verify (independent of lib/sign.mjs). A launcher-touch hardware-key row's signature is
+  // over the RAW 32 DIGEST BYTES (sha256 of the payload), NOT the payload string - the digest seam
+  // (zephyr sign-9a signs the digest). The offline verifier honors the same seam the poster verify
+  // honors, so a genuine ceremony signature re-verifies here and a payload-string-only verifier
+  // would wrongly refuse it.
+  const isLauncherRow = d.signature_tier === "hardware-key" && d.key_source === "launcher-touch";
   let ok = false;
   try {
     const spki = Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(d.signature_pubkey, "hex")]);
     const pub = createPublicKey({ key: spki, format: "der", type: "spki" });
-    ok = cryptoVerify(null, Buffer.from(payload, "utf8"), pub, Buffer.from(d.signature, "hex")) === true;
+    const msg = isLauncherRow ? Buffer.from(sha256hex(payload), "hex") : Buffer.from(payload, "utf8");
+    ok = cryptoVerify(null, msg, pub, Buffer.from(d.signature, "hex")) === true;
   } catch (e) { problems.push(`${where}: signature verify threw (${e.message.slice(0, 80)})`); continue; }
-  if (!ok) { problems.push(`${where}: SIGNATURE INVALID`); continue; }
+  if (!ok) { problems.push(`${where}: SIGNATURE INVALID${isLauncherRow ? " (over the raw digest bytes)" : " (over the payload string)"}`); continue; }
   // tier agreement
   const intent = (intents.get(cid) ?? []).find((it) => it.signature === d.signature);
   if (intent && intent.signature_tier !== d.signature_tier) {

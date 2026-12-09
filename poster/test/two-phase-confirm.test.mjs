@@ -403,6 +403,24 @@ function isolatedEnv() {
   mkdirSync(`${dir}/state`, { recursive: true });
   return dir;
 }
+// the fixture post's REAL content_id (sha256 of its bytes) - the consent gate + the frozen payload
+// both bind this, so the typed --confirm prefix must be a prefix of it.
+function postContentId() { return sha256hex(readFileSync(resolve(BASE_DIR, FIXTURE_POST))); }
+// A chmod-600 env file (the live gate's envPermsWarn hard-fails anything but 600/400; the tracked
+// test/fake-env is 644). The fake credentials let the fan-out render; BRIX_SSH_TARGET is
+// deliberately absent so the live deposit fails fast and is tolerated by the fire rows.
+function testEnvFile(dir) {
+  const p = `${dir}/env`;
+  writeFileSync(p, [
+    "REDDIT_CLIENT_ID=FAKE-not-a-real-client-id",
+    "REDDIT_CLIENT_SECRET=FAKE-no…cret",
+    "REDDIT_USERNAME=seams-2pc-fake",
+    "REDDIT_PASSWORD=FAKE-n…word",
+    "FEDIVERSE_TOKEN=FAKE-r…x-0",
+    "NOSTR_PRIVATE_KEY=07ce17…9137",
+  ].join("\n") + "\n", { mode: 0o600 });
+  return p;
+}
 
 test("INTEGRATION: cmdStageConfirm freezes the canonical payload + emits the handoff bundle", () => {
   assert.equal(typeof cmdStageConfirm, "function", "cmdStageConfirm must exist");
@@ -436,31 +454,38 @@ test("INTEGRATION: cmdStageConfirm freezes the canonical payload + emits the han
 test("INTEGRATION: cmdPublish --from-launcher with an UNPINNED key writes a refusal row and does NOT fire", async () => {
   writeFixturePost();
   const dir = isolatedEnv();
-  const c = makeGenuineCase();
-  // the test config pins a DIFFERENT fingerprint, so the genuine test-key signature is unpinned
+  const keyA = generateTestKeyPair(); // the config's pinned hardware key
+  const keyB = generateTestKeyPair(); // the accept's key - its fingerprint is NOT pinned
+  const fpA = fingerprintPubkey(keyA.pubHex);
+  const fpB = fingerprintPubkey(keyB.pubHex);
   const cfgPath = `${dir}/config.json`;
-  writeFileSync(cfgPath, JSON.stringify({ ...c.config, signer_pubkey_fingerprints: ["ee".repeat(16)] }, null, 2));
-  const acceptPath = `${dir}/accept.json`;
-  writeFileSync(acceptPath, JSON.stringify(c.accept, null, 2));
-  const liveLedger = `${dir}/ledger.jsonl`;
+  writeFileSync(cfgPath, JSON.stringify({ ...loadConfig(), live_enabled: true, signer_pubkey_fingerprints: [fpA], hardware_signer_pubkey_hex: keyA.pubHex, hardware_signer_serial: "28604731", banned_words: [] }, null, 2));
+  const prevApproved = process.env.SEAMS_LIVE_APPROVED;
+  process.env.SEAMS_LIVE_APPROVED = "1";
   try {
     _setTestHooks({ stateRoot: dir, configPath: cfgPath });
     cmdStage({ file: FIXTURE_POST });
-    cmdStageConfirm({ file: FIXTURE_POST });
+    cmdStageConfirm({ file: FIXTURE_POST }); // freezes with keyA (the config's hardware key)
+    const frozen = JSON.parse(readFileSync(`${dir}/state/frozen.json`, "utf8"));
+    // the accept: keyB signs the frozen digest (raw 32 bytes), but fpB is NOT in the config allowlist
+    const sigB = csign(null, Buffer.from(frozen.digest, "hex"), keyB.privateKey).toString("hex");
+    const acceptPath = `${dir}/accept.json`;
+    writeFileSync(acceptPath, JSON.stringify({ signature: sigB, signature_pubkey: keyB.pubHex, signature_alg: "ed25519", signature_tier: "hardware-key", key_source: "launcher-touch", key_pubkey_fingerprint: fpB }, null, 2));
     const out = await cmdPublish({
-      file: FIXTURE_POST, confirmPrefix: c.contentId.slice(0, 12), dryRun: false,
-      fromLauncher: acceptPath, envPath: `${BASE_DIR}/test/fake-env`, quiet: true, only: ["reddit"],
+      file: FIXTURE_POST, confirmPrefix: frozen.content_id.slice(0, 12), dryRun: false,
+      fromLauncher: acceptPath, envPath: testEnvFile(dir), quiet: true, only: ["reddit"],
     });
     assert.equal(out.ok, false);
     assert.equal(out.refused, "verify-before-fire");
     // the refusal row landed on the live ledger; NO intent/result/deposit row fired
-    const led = new Ledger(liveLedger);
+    const led = new Ledger(`${dir}/ledger.jsonl`);
     assert.equal(refusalRows(led).length, 1, "the unpinned-key refusal wrote exactly one refusal row");
     assert.equal(led.rows().filter((r) => r.type === "intent").length, 0, "no intent row - the fire never started");
     assert.equal(led.rows().filter((r) => r.type === "result").length, 0, "no result row - nothing fired");
     assert.equal(led.rows().filter((r) => r.type === "deposit").length, 0, "no deposit row - the fire never half-happened");
   } finally {
     _resetTestHooks();
+    if (prevApproved === undefined) delete process.env.SEAMS_LIVE_APPROVED; else process.env.SEAMS_LIVE_APPROVED = prevApproved;
     removeFixturePost();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -469,37 +494,43 @@ test("INTEGRATION: cmdPublish --from-launcher with an UNPINNED key writes a refu
 test("INTEGRATION: cmdPublish --from-launcher with a GENUINE digest-signature + pinned key VERIFIES and reaches the intent row", async () => {
   writeFixturePost();
   const dir = isolatedEnv();
-  const c = makeGenuineCase();
+  const kp = generateTestKeyPair(); // the config's hardware key AND the signer of the frozen digest
+  const testFp = fingerprintPubkey(kp.pubHex);
   const cfgPath = `${dir}/config.json`;
-  writeFileSync(cfgPath, JSON.stringify(c.config, null, 2)); // testFp IS pinned
-  const acceptPath = `${dir}/accept.json`;
-  writeFileSync(acceptPath, JSON.stringify(c.accept, null, 2));
-  const liveLedger = `${dir}/ledger.jsonl`;
+  writeFileSync(cfgPath, JSON.stringify({ ...loadConfig(), live_enabled: true, signer_pubkey_fingerprints: [testFp], hardware_signer_pubkey_hex: kp.pubHex, hardware_signer_serial: "28604731", banned_words: [] }, null, 2));
+  const prevApproved = process.env.SEAMS_LIVE_APPROVED;
+  process.env.SEAMS_LIVE_APPROVED = "1";
   try {
     _setTestHooks({ stateRoot: dir, configPath: cfgPath });
     cmdStage({ file: FIXTURE_POST });
-    cmdStageConfirm({ file: FIXTURE_POST });
+    cmdStageConfirm({ file: FIXTURE_POST }); // freezes with kp (the config's hardware key)
+    const frozen = JSON.parse(readFileSync(`${dir}/state/frozen.json`, "utf8"));
+    // THE GENUINE CEREMONY SIGNATURE: kp signs the frozen digest (raw 32 bytes), not the payload string
+    const sig = csign(null, Buffer.from(frozen.digest, "hex"), kp.privateKey).toString("hex");
+    const acceptPath = `${dir}/accept.json`;
+    writeFileSync(acceptPath, JSON.stringify({ signature: sig, signature_pubkey: kp.pubHex, signature_alg: "ed25519", signature_tier: "hardware-key", key_source: "launcher-touch", key_pubkey_fingerprint: testFp }, null, 2));
     const out = await cmdPublish({
-      file: FIXTURE_POST, confirmPrefix: c.contentId.slice(0, 12), dryRun: false,
-      fromLauncher: acceptPath, envPath: `${BASE_DIR}/test/fake-env`, quiet: true, only: ["reddit"],
+      file: FIXTURE_POST, confirmPrefix: frozen.content_id.slice(0, 12), dryRun: false,
+      fromLauncher: acceptPath, envPath: testEnvFile(dir), quiet: true, only: ["reddit"],
     });
     // the verify PASSED (no refusal); the fire was reached. The reddit fan-out + BRIX deposit
     // fail in this offline test (no creds / no BRIX_SSH_TARGET) and are tolerated - the load-bearing
     // observable is that the intent row landed carrying the launcher signature + hardware-key tier.
-    const led = new Ledger(liveLedger);
+    const led = new Ledger(`${dir}/ledger.jsonl`);
     assert.equal(refusalRows(led).length, 0, "a genuine pinned digest-signature must not refuse");
     const intents = led.rows().filter((r) => r.type === "intent");
     assert.equal(intents.length, 1, "the verify passed => the intent row landed (the fire was reached)");
     const intent = intents[0];
     assert.equal(intent.signature_tier, "hardware-key");
     assert.equal(intent.key_source, "launcher-touch");
-    assert.equal(intent.signature, c.sig);
-    assert.equal(intent.signature_pubkey, c.kp.pubHex);
-    assert.equal(intent.key_pubkey_fingerprint, c.testFp);
+    assert.equal(intent.signature, sig);
+    assert.equal(intent.signature_pubkey, kp.pubHex);
+    assert.equal(intent.key_pubkey_fingerprint, testFp);
     // the persisted intent signature verifies over the frozen digest (the digest seam, end to end)
     assert.equal(verifySignatureDigest(intent.signature_pubkey, sha256hex(intent.signed_payload), intent.signature), true);
   } finally {
     _resetTestHooks();
+    if (prevApproved === undefined) delete process.env.SEAMS_LIVE_APPROVED; else process.env.SEAMS_LIVE_APPROVED = prevApproved;
     removeFixturePost();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -508,22 +539,20 @@ test("INTEGRATION: cmdPublish --from-launcher with a GENUINE digest-signature + 
 test("INTEGRATION: legacy PEM live path is retired - live without --from-launcher refuses, no live row", async () => {
   writeFixturePost();
   const dir = isolatedEnv();
-  const c = makeGenuineCase();
   const cfgPath = `${dir}/config.json`;
-  writeFileSync(cfgPath, JSON.stringify({ ...c.config, live_enabled: true }, null, 2));
-  const liveLedger = `${dir}/ledger.jsonl`;
+  writeFileSync(cfgPath, JSON.stringify({ ...loadConfig(), live_enabled: true, banned_words: [] }, null, 2));
   const prevApproved = process.env.SEAMS_LIVE_APPROVED;
   process.env.SEAMS_LIVE_APPROVED = "1";
   try {
     _setTestHooks({ stateRoot: dir, configPath: cfgPath });
     cmdStage({ file: FIXTURE_POST });
     const out = await cmdPublish({
-      file: FIXTURE_POST, confirmPrefix: c.contentId.slice(0, 12), dryRun: false,
-      tier: "hardware-key", envPath: `${BASE_DIR}/test/fake-env`, quiet: true, only: ["reddit"],
+      file: FIXTURE_POST, confirmPrefix: postContentId().slice(0, 12), dryRun: false,
+      tier: "hardware-key", envPath: testEnvFile(dir), quiet: true, only: ["reddit"],
     });
     assert.equal(out.ok, false, "a live publish without the launcher bundle must refuse");
     assert.match(String(out.refused ?? ""), /two-phase|launcher|live-gate/);
-    const led = existsSync(liveLedger) ? new Ledger(liveLedger) : null;
+    const led = existsSync(`${dir}/ledger.jsonl`) ? new Ledger(`${dir}/ledger.jsonl`) : null;
     assert.equal(led ? led.rows().filter((r) => r.type === "intent").length : 0, 0, "no live intent row - the PEM path cannot produce a live row");
   } finally {
     _resetTestHooks();
@@ -536,20 +565,18 @@ test("INTEGRATION: legacy PEM live path is retired - live without --from-launche
 test("INTEGRATION: legacy PEM path still produces dry-run/agent-affirmed rows (unchanged)", async () => {
   writeFixturePost();
   const dir = isolatedEnv();
-  const c = makeGenuineCase();
   const cfgPath = `${dir}/config.json`;
-  writeFileSync(cfgPath, JSON.stringify(c.config, null, 2));
-  const testLedger = `${dir}/test-ledger.jsonl`;
+  writeFileSync(cfgPath, JSON.stringify({ ...loadConfig(), banned_words: [] }, null, 2));
   try {
     _setTestHooks({ stateRoot: dir, configPath: cfgPath });
     cmdStage({ file: FIXTURE_POST });
     const out = await cmdPublish({
-      file: FIXTURE_POST, confirmPrefix: c.contentId.slice(0, 12), dryRun: true,
+      file: FIXTURE_POST, confirmPrefix: postContentId().slice(0, 12), dryRun: true,
       envPath: `${BASE_DIR}/test/fake-env`, quiet: true,
     });
     assert.equal(out.ok, true, JSON.stringify(out));
     assert.equal(out.tier, "agent-affirmed");
-    const led = new Ledger(testLedger);
+    const led = new Ledger(`${dir}/test-ledger.jsonl`);
     const deposits = led.rows().filter((r) => r.type === "deposit");
     assert.equal(deposits.length, 1);
     assert.equal(deposits[0].signature_tier, "agent-affirmed");

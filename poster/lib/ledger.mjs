@@ -111,6 +111,10 @@ const ROW_KEY_ALLOWLIST = {
   "canonical|intent": new Set(["v", "kind", "type", "ts", "content_id", "file", "title", "targets", "firing", "signed_payload", "signature", "signature_pubkey", "signature_tier", "key_source", "key_pubkey_fingerprint", "dry_run"]),
   "canonical|deposit": new Set(["v", "kind", "type", "ts", "content_id", "title", "tags", "canonical", "deposit_artifact", "canonical_verified", "platforms", "supersedes", "signature", "signature_pubkey", "signature_alg", "signature_tier", "signed_payload_sha256", "key_source", "key_pubkey_fingerprint", "dry_run"]),
   "canonical|state-snapshot": new Set(["v", "kind", "type", "ts", "content_id", "state_digest", "note"]),
+  // B4 fail-closed refusal row (seams-poster-two-phase-confirm-v0): a verify-before-fire mismatch or
+  // an unpinned fingerprint lands this row and stops - the fire never half-happens. Public facts
+  // only (ids, digests, the offending pubkey/fingerprint); never payload bytes, never a PIN.
+  "canonical|refusal": new Set(["v", "kind", "type", "ts", "content_id", "file", "reason", "stage", "signature_pubkey", "key_pubkey_fingerprint", "digest", "dry_run"]),
   "social-state|result": new Set(["v", "kind", "type", "ts", "content_id", "target", "status", "url", "event_id", "error", "attempt", "subreddit", "wire_call_count", "dry_run"]),
   "social-state|retract": new Set(["v", "kind", "type", "ts", "content_id", "target", "note"]),
 };
@@ -122,7 +126,7 @@ function nonEnumerableLine(lineNo, obj) {
 export function validateRow(row) {
   if (row.v === undefined) throw new Error("row missing v");
   if (!["canonical", "social-state"].includes(row.kind)) throw new Error(`row kind must be canonical|social-state, got ${JSON.stringify(row.kind)}`);
-  if (!["intent", "result", "deposit", "retract", "state-snapshot"].includes(row.type)) throw new Error(`unknown row type ${JSON.stringify(row.type)}`);
+  if (!["intent", "result", "deposit", "retract", "state-snapshot", "refusal"].includes(row.type)) throw new Error(`unknown row type ${JSON.stringify(row.type)}`);
   if (!row.ts) throw new Error("row missing ts");
   if (!row.content_id || !/^[0-9a-f]{64}$/.test(row.content_id)) throw new Error("row content_id must be 64-hex");
   // A6: unknown top-level keys are rejected - row shapes are closed vocabulary.
