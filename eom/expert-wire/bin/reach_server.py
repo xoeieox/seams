@@ -166,6 +166,9 @@ class H(BaseHTTPRequestHandler):
             _q.put_nowait((q, opt_out, slot))
         except queue.Full:
             return self._send(503, {"error": "queue_full"})
+        # F4 regression fix (2026-12-14): the slot-hold refactor dropped the worker launch,
+        # so _work never ran and every ask ended reply_timeout. The worker fills the slot.
+        threading.Thread(target=self._work, args=(q, opt_out, slot), daemon=True).start()
         try:
             payload = slot.get(timeout=SYNTH_TIMEOUT + ATTEST_WAIT)
         except queue.Empty:
