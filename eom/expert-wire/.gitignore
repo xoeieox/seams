@@ -5,3 +5,4 @@ dogfood/pin.json
 dogfood/parity-receipt.json
 dogfood/gate-events.jsonl
 dogfood/test.log
+__pycache__/
