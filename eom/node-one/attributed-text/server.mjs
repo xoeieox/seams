@@ -28,6 +28,10 @@ const GLOBAL_LIMIT = Number(process.env.GLOBAL_LIMIT || 80);      // all sockets
 const READ_LIMIT = Number(process.env.READ_LIMIT ?? 300);         // all GET reads per socket-IP per window; 0 disables (loopback-dev escape)
 const READ_GLOBAL_LIMIT = Number(process.env.READ_GLOBAL_LIMIT ?? 1500); // all GET reads, all sockets; 0 disables
 const WINDOW_MS = Number(process.env.WINDOW_MS || 10 * 60 * 1000);
+// Leg 4 (batched origin verify, 2026-12-14): a batch is ONE round-trip carrying up to this many
+// emit bodies. The 64 KB body cap still binds first for fat bodies; the row cap prices the worst
+// case of thin bodies so one request cannot carry an unbounded run.
+const MAX_BATCH = Number(process.env.MAX_BATCH || 25);
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const store = new Store(path.join(DATA_DIR, 'log.jsonl'));
@@ -94,6 +98,7 @@ const STATUS = {
   // ingest-gate codes (net-new in this build leg):
   unknown_op: 400, bad_node_key: 400, unknown_kind: 400, bad_request: 400, bad_content: 400,
   bad_origin: 400, already_deposited: 409, parents_on_original: 400, bad_signature: 400, signature_required: 400,
+  too_many_rows: 400,
   consent_gate_unbuilt: 501, log_integrity: 503,
 };
 
@@ -198,6 +203,38 @@ const server = http.createServer(async (req, res) => {
       const receipt = store.ingest(b);                       // gate refusals throw => no rate burn
       if (receipt.status === 'deposited' && !receipt.duplicate) { charge(ip); charge('ingest-global'); }
       return send(res, 200, { ok: true, ...wireEcho, ...receipt });
+    }
+    if (req.method === 'POST' && p === '/api/ingest-batch') {
+      emitRoute = true;
+      // Leg 4 (batched origin verify): ONE round-trip for a run of N emit bodies. The gate is the
+      // SAME join gate per row - a batch is not a new acceptance path, it is N single ingests with
+      // per-row receipts. Rate honesty: peek once per REQUEST (the window is charged per mutation,
+      // not per request - a batch of k deposited rows charges k, so batching cuts round-trips,
+      // never the price of a mutation). Per-row verdicts: a row whose gate refuses comes back as
+      // { ok:false, code, message } and NEVER aborts the batch; the batch aborts (5xx, nothing
+      // charged for the rest) only on a non-StoreError - fail closed, never half-reported.
+      const ip = 'ingest-ip:' + socketIp(req);
+      const wait = peek(ip, INGEST_LIMIT) || peek('ingest-global', GLOBAL_LIMIT);
+      if (wait) return fail(res, 429, 'rate_limited', `Too many emits. Try again in ${Math.ceil(wait / 60)} min.`, { ...wireEcho }, { 'retry-after': String(wait) });
+      const b = await readJson(req);
+      if (!b || !Array.isArray(b.rows)) throw new StoreError('bad_request', 'batch body must be { rows: [ ... ] } - an array of canonical emit bodies.');
+      if (b.rows.length === 0) throw new StoreError('bad_request', 'empty batch: nothing to verify.');
+      if (b.rows.length > MAX_BATCH) throw new StoreError('too_many_rows', `batch of ${b.rows.length} rows exceeds the cap of ${MAX_BATCH} - chunk client-side.`);
+      const receipts = [];
+      let deposited = 0, duplicates = 0, rejected = 0;
+      for (const row of b.rows) {
+        try {
+          const receipt = store.ingest(row);
+          if (receipt.status === 'deposited' && !receipt.duplicate) { charge(ip); charge('ingest-global'); deposited++; }
+          else if (receipt.duplicate) duplicates++;
+          receipts.push({ ok: true, ...receipt });
+        } catch (err) {
+          if (!(err instanceof StoreError)) throw err;   // unexpected: abort, fail closed
+          rejected++;
+          receipts.push({ ok: false, status: 'rejected', code: err.code, message: err.message, ...(err.extra || {}) });
+        }
+      }
+      return send(res, 200, { ok: true, ...wireEcho, batch: { n: b.rows.length, deposited, duplicates, rejected }, receipts });
     }
     if (req.method === 'POST' && p === '/api/consent') {
       // W3 (EOM-E2E-BATTLE-2026-10-29): the consent door exists so a client can be refused HONESTLY instead of

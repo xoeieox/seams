@@ -59,6 +59,21 @@ endpoints:
         rule: content bounds enforced (<= 8000 chars, <= 64 KB body); empty-after-clean refused
       - id: REQ-EMIT-9
         rule: every response echoes wire (A3-style), including refusals
+  ingest-batch:
+    method: POST
+    path: /api/ingest-batch
+    purpose: leg 4 (batched origin verify, 2026-12-14) - one round-trip for a run of N emit bodies, so a saturated origin rate budget costs far fewer round-trips per run; body { rows: [ ...canonical emit bodies ] }
+    requirements:
+      - id: REQ-BATCH-1
+        rule: the gate is the SAME join gate per row as /api/ingest - a batch is N single ingests, never a new acceptance path; per-row receipts are index-aligned with the input rows
+      - id: REQ-BATCH-2
+        rule: per-row verdicts preserved - a row whose gate refuses comes back { ok:false, code, message } and never aborts the batch; duplicates ack duplicate:true with the ORIGINAL receipt
+      - id: REQ-BATCH-3
+        rule: rate honesty - peek once per request, charge per successfully deposited non-duplicate ROW (the budget prices mutations, not requests); a refusal or duplicate burns nothing
+      - id: REQ-BATCH-4
+        rule: caps fail closed - non-array/empty rows refused bad_request (400); a batch over MAX_BATCH (default 25) refused too_many_rows (400); the 64 KB body cap still binds
+      - id: REQ-BATCH-5
+        rule: only a non-StoreError aborts a batch (5xx, fail closed, nothing charged for the unprocessed rest); every response echoes wire (A3-style), including refusals
   export:
     method: GET
     path: /api/export
