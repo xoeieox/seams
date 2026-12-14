@@ -10,12 +10,17 @@
 # the Tuesday plan Erah reviews before anything public exists. Nothing external has been created.
 
 surface: eom/node-one/attributed-text
-wire: seams-wire/0.3-draft
+wire: seams-wire/0.4-draft
 # KEYS pass (EOM-KEYS-2026-10-28, owner GO xErah 12:03 PDT): format bumped 0-eom.1 -> 0-eom.2
 # because export gains the verified-attribution fields (creator_verified true is now machine-made,
 # node_key_fingerprint added) - a shape change is a new format id, and the tunnel fingerprint pin
 # (eom/endpoint-surface/cloudflared/verify-tunnel-fingerprint.sh) moves in the SAME commit.
-format: seams-attribution-log/0-eom.2
+# WIRE CEREMONY (seams write-path hardening leg 2, SPEC-wire-ceremony.md 2026-12-14, Erah
+# convergence ruling 12:38 PT): 0.3-draft -> 0.4-draft and 0-eom.2 -> 0-eom.3 in ONE bundled
+# bump carrying duplicate-suppressed + abandon + revocation (one version bump, two row kinds,
+# one compatible enum extension). Same-commit pins: verify-tunnel-fingerprint.sh, launcher-core
+# WIRE_PIN/FORMAT_PIN, mock-gateway. Rollback is one unit; additive-only (G7, no downgrade).
+format: seams-attribution-log/0-eom.3
 
 endpoints:
   hello:
@@ -97,6 +102,11 @@ endpoints:
 # deposits-spec ruling is still open. The launcher's consent envelope is a shape contract only.
 join_gate:
   accept_kinds: [node-key, session-log]
+  # LEDGER VOCAB (write-path leg 2, SPEC-wire-ceremony.md §1-§3): the new vocabulary is NOT
+  # gate kinds (M2) - hello advertisement of gate kinds does not carry row kinds or the enum;
+  # they ride the 0.4 bump and old peers learn them by validator flagging (fail-closed
+  # __malformed/bad-kind at ingest: INGEST LOSS, never corruption). The gate accept set stays
+  # closed at {node-key, session-log}; unknown_kind refusal applies only to gate kinds.
   payload_mapping:
     text: session-log   # Erah ruling 2026-10-26: map text/page payloads to session-log at the gate
     page: session-log   # rails stay closed; no new wire kind is created by the mapping
@@ -246,3 +256,20 @@ host_exposure_ruling:
   export:
     visibility: PUBLIC (ruled 2026-10-26). The second node reads /api/export ungated;
       the only refusal that stands is the REQ-EXPORT-3 503 log_integrity gate.
+
+# ---------------------------------------------------------------------------
+# LEDGER VOCAB - write-path hardening leg 2 (SPEC-wire-ceremony.md, Erah
+# convergence ruling 2026-12-14 12:38 PT). The bundled bump's payloads, pinned
+# as REQ-* ids per ceremony item 2. Row kinds + result enum are NOT gate kinds
+# (M2); these requirements govern the LEDGER row grammar the two poster repos
+# share (lib/row-grammar.mjs), not the node-one gate accept set.
+ledger_vocab:
+  row_types_added: [abandon, revocation]
+  result_status_added: duplicate-suppressed
+  requirements:
+    - id: REQ-LEDGER-1
+      rule: "additive-only row vocabulary (G7): the result enum gains duplicate-suppressed (terminal for the journal, NON-TERMINAL for idempotency - counting consumers exclude it); row types gain abandon and revocation. Old validators flag unknown kinds/statuses fail-closed at ingest (__malformed/bad-kind): ingest loss, never corruption, never a silent absorb"
+    - id: REQ-LEDGER-2
+      rule: "abandon rows (operator kill of a content_id without a deposit; terminal for admission; emitted only by explicit operator command) carry sig over the row_id bytes - row_id = sha256 of the canonical row minus {sig,row_id}, Ed25519, the operator's existing bind key (gate amendment A-1); unsigned or invalid sig = rejected at intake (G4 forges the unsigned path)"
+    - id: REQ-LEDGER-3
+      rule: "revocation rows are key-status facts, never row retractions (REVOKE KEY, NEVER RETRACT ROW): key_thumbprint, key_status revoked|rotated, binder_sig (bind_sig of the key itself for self-revocation, or of the successor under rotation), custody_event_id (the TERMINAL custody event), issuer_role self|operator|principal. Effect on rows is annotation/filtering at digest admission, derived, never stored"

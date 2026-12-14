@@ -31,7 +31,7 @@ Open the launcher window, Keys tab, Mint. Or: `curl -s -X POST http://127.0.0.1:
 ```
 curl -s http://127.0.0.1:4173/gateway/hello
 ```
-Expect `wire: "seams-wire/0.3-draft"`, `format: "seams-attribution-log/0-eom.2"`, the closed gate `{node-key, session-log}`, `integrity: ok`.
+Expect `wire: "seams-wire/0.4-draft"`, `format: "seams-attribution-log/0-eom.3"`, the closed gate `{node-key, session-log}`, `integrity: ok`.
 If the wire differs, every send below is refused by the launcher with `held by launcher` and nothing leaves. That is correct behaviour; report the value you saw.
 
 ## 4. Register the key on the gateway, then send

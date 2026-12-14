@@ -9,7 +9,7 @@ import { NODE_KEY_ED25519_RE, verifyBodySig, fingerprintOf, canonicalSigningByte
 
 export const MAX_TEXT = 8000;
 export const MAX_NAME = 40;
-export const WIRE_VERSION = 'seams-wire/0.3-draft';
+export const WIRE_VERSION = 'seams-wire/0.4-draft';
 
 // Closed kind gate (Erah ruling 2026-10-26, plan v2): the accept set is exactly {node-key, session-log}.
 // Text/page payloads (the kit's export self-label and the page body) map to session-log AT THE GATE;
@@ -489,7 +489,7 @@ export class Store {
       prev = e.chain?.hash ?? null; return out;
     });
     return {
-      format: 'seams-attribution-log/0-eom.2',
+      format: 'seams-attribution-log/0-eom.3',
       wire: WIRE_VERSION,
       note: 'Shaped after the fields of seams-wire/0.3-draft emit (kind, parents, derivation, creator_ref, provenance, use_terms), with the build-leg wire-semantics fixes: kind vocabulary enforced (entries are session-log; text/page payloads were mapped at the closed gate, no new wire kind), a version chain is NOT a derivation (parents stay [] and the log chain is carried separately in `chain`), content_hash/deposit_hash are computed once at append time and verified at load - a tampered log makes export refuse, it never silently re-hashes. Hashes remain opaque placeholders until the deposits-spec ruling lands. KEYS pass (0-eom.2, EOM-KEYS-2026-10-28): signing is live - creator_verified true means the gateway verified an Ed25519 signature over the canonical body (REQ-SIGN rules, pinned in eom/endpoint-surface/requirements.yaml) against the key embedded in node_key, at ingest time, for a registered key; a typed or unsigned node_key is a claim and stays creator_verified false. node_key_fingerprint is the first 8 chars of the base64 public half. A bad signature is refused at the gate (bad_signature), never deposited, never quarantined. This adds fields; it removes none - the 0-eom.1 readers keep working. Fix wave (EOM-DEMO-UI-FIXWAVE-2026-10-28, C2 close): every entry that deposited a gate-verified signature also ships creator_sig_b64 (the raw 64-byte Ed25519 signature), creator_signed_b64 (the canonical signing bytes it covers) and creator_pub_b64 (the raw 32-byte public half); entries without a signature carry honest nulls. A reader re-checks locally with its own crypto - the gateway boolean is an honest convenience, not the only check (REQ-SIGN-7). Adds fields, removes none: the log format holds at 0-eom.2 and the wire at seams-wire/0.3-draft.',
       integrity: { ok: true, tampered: [], corrupt_lines: this.integrity.corrupt.length, anchor_ok: this.integrity.anchorOk, legacy_bootstrap: this.integrity.legacy },

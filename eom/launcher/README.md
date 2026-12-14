@@ -81,7 +81,7 @@ onboarding funnel that could drift from what the machinery actually does.
 speaks: `GET /api/hello`, `GET /api/export`, `POST /api/ingest`. It refuses to
 start if `NODE_ONE_URL` is not loopback. Nothing is mocked on this path:
 
-- **Hello pins the wire.** The launcher pins `seams-wire/0.3-draft`; a server
+- **Hello pins the wire.** The launcher pins `seams-wire/0.4-draft`; a server
   echoing anything else is refused at the rails — the launcher will not emit past
   a skew. The gate's advertised kinds must equal the closed set `{node-key,
   session-log}` or the rail shows skew.

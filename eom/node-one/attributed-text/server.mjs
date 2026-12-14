@@ -141,7 +141,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/hello') {
       return send(res, 200, {
         ok: true, node: 'node-one', ...wireEcho,
-        format: 'seams-attribution-log/0-eom.2',
+        format: 'seams-attribution-log/0-eom.3',
         gate: { kinds: GATE_KINDS, maps: KIND_MAP, on_unknown: 'refuse (unknown_kind), never accept-and-map-silently' },
         signing: 'ed25519: body.sig (base64) over the canonical body minus sig (REQ-SIGN, eom/endpoint-surface/requirements.yaml); verified-at-gate only; a bad sig refuses (bad_signature), never deposits',
         limits: { max_text: MAX_TEXT, max_name: MAX_NAME, max_body_bytes: 64 * 1024 },

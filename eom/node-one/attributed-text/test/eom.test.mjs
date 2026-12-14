@@ -159,6 +159,11 @@ test('server: hello + emit echo the wire version; token value never reaches stdo
   try {
     const h = await (await fetch(base + '/api/hello')).json();
     assert.equal(h.wire, WIRE_VERSION);
+    // §6 ceremony item 5 (M1): the hello advertisement carries the REQ-EMIT-9 wire
+    // echo at the bumped version. M2: no new GATE kinds ride hello - the ledger
+    // row vocabulary (abandon/revocation/duplicate-suppressed) rides the bump and
+    // is learned by old peers via validator flagging, not advertised here.
+    assert.equal(h.wire, 'seams-wire/0.4-draft', 'REQ-EMIT-9 hello wire echo at the 0.4 ceremony version');
     assert.deepEqual(h.gate.kinds, ['node-key', 'session-log']);
     const e = await (await post(base, '/api/ingest', emit({ kind: 'text', text: 'server hello world' }))).json();
     assert.equal(e.wire, WIRE_VERSION, 'A3-style echo on the ingest response too');
@@ -375,7 +380,7 @@ test('KEYS gate: signed node-key announce verifies the registry entry; verified 
   assert.equal(codes(() => s.ingest(bad)), 'bad_signature');
   assert.equal(s.nodes.has(stranger.nodeKey), false, 'a refused announce registers NOTHING');
   const x = s.export();
-  assert.equal(x.format, 'seams-attribution-log/0-eom.2');
+  assert.equal(x.format, 'seams-attribution-log/0-eom.3');
   assert.equal(x.nodes.find((n) => n.node_key === pair.nodeKey).verified, true);
   assert.equal(x.nodes.find((n) => n.node_key === pair.nodeKey).node_key_fingerprint, pair.pubB64.slice(0, 8));
 });

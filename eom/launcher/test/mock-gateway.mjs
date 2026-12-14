@@ -20,7 +20,7 @@ export function makeCert() {
 
 export async function startMockGateway(opts = {}) {
   const c = makeCert();
-  const o = { wire: 'seams-wire/0.3-draft', kinds: ['node-key', 'session-log'], integrity: 'ok', helloStatus: 200, dropIngests: 0, ingestStatus: 200, consent: 501, ...opts };
+  const o = { wire: 'seams-wire/0.4-draft', kinds: ['node-key', 'session-log'], integrity: 'ok', helloStatus: 200, dropIngests: 0, ingestStatus: 200, consent: 501, ...opts };
   const calls = []; const receipts = new Map(); let dropped = 0;
   const srv = https.createServer({ key: c.key, cert: c.cert }, (req, res) => {
     const chunks = []; req.on('data', (d) => chunks.push(d));
@@ -30,7 +30,7 @@ export async function startMockGateway(opts = {}) {
       const json = (code, b) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(b)); };
       if (req.url === '/api/hello') {
         if (o.helloStatus !== 200) return json(o.helloStatus, { error: 'not_found' });
-        return json(200, { ok: true, node: 'mock-gateway', wire: o.wire, format: 'seams-attribution-log/0-eom.2', gate: { kinds: o.kinds, maps: { text: 'session-log', page: 'session-log' } }, integrity: o.integrity });
+        return json(200, { ok: true, node: 'mock-gateway', wire: o.wire, format: 'seams-attribution-log/0-eom.3', gate: { kinds: o.kinds, maps: { text: 'session-log', page: 'session-log' } }, integrity: o.integrity });
       }
       if (req.url === '/api/ingest' && req.method === 'POST') {
         if (dropped < o.dropIngests) { dropped++; req.socket.destroy(); return; }

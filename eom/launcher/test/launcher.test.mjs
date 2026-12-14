@@ -368,7 +368,7 @@ test('e2e: launcher proxy drives eom/node-one - hello, announce, emit, replay, r
     // contract refusals come back with the server's own name; consent_gate_unbuilt is a 501
     const forked = await jfetch(base + '/agent/emit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: { op: 'emit', kind: 'text', node_key: KEY, text: 'fork me', derivation: 'fork', provenance: { origin: 'authored' } } }) });
     assert.equal(forked.status, 501); assert.equal(forked.body.error, 'consent_gate_unbuilt');
-    assert.match(forked.body.wire, /0\.3-draft/, 'even the refusal echoes the wire (REQ-EMIT-9)');
+    assert.match(forked.body.wire, /0\.4-draft/, 'even the refusal echoes the wire (REQ-EMIT-9)');
     const badop = await jfetch(base + '/agent/emit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: { op: 'dance', kind: 'text', node_key: KEY, text: 'x' } }) });
     assert.equal(badop.body.error, 'unknown_op'); assert.equal(badop.status, 400);
     const kindless = await jfetch(base + '/agent/emit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: { op: 'emit', kind: 'whisper', node_key: KEY, text: 'x' } }) });
