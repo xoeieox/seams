@@ -1,0 +1,9 @@
+{
+ "name": "seams-expert-keeper",
+ "node_key": "key:ed25519:vywuPzZZdtKEiXSobLy82WgsUy1iKRTF9wRl3i5waiY=",
+ "fingerprint_sha256": "7acbb6321d63edf24d93e87c90c4ec48c10722edb0010e84da2e976ab7c99024",
+ "writer_id": "7acbb6321d63edf2",
+ "ceremony": "seams-expert-wire-v0/component-A",
+ "rides": "decision/seams-wire-ceremony-d1-d3-confirmed-2026-12-14",
+ "pinned_at": "2026-12-14T21:59:21.135Z"
+}

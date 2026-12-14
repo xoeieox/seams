@@ -1,0 +1,19 @@
+# seams.fyi relay origin unit template (G checklist §11.6 names this unit).
+# Read-only derived view, never a store; CF-fronted behind cloudflared-seams/Caddy.
+[Unit]
+Description=Seams Expert Wire v0 - seams.fyi view/relay origin (read-only)
+After=network-online.target
+
+[Service]
+Type=simple
+User=jellyfish
+WorkingDirectory=/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire
+ExecStart=/usr/bin/python3 bin/seams_fyi_relay.py --db /home/jellyfish/seams-expert/ledger.db --serve
+Environment=SEAMS_FYI_PORT=18084
+MemoryMax=256M
+CPUMax=30%
+TasksMax=32
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

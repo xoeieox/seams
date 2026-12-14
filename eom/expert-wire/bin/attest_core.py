@@ -48,10 +48,10 @@ def canonical_bytes(body):
     Same rule as the write-path leg and the node-one REQ-SIGN pin."""
     def canon(v):
         if v is None or not isinstance(v, (dict, list)):
-            return json.dumps(v if v is not None else None)
+            return json.dumps(v if v is not None else None, ensure_ascii=False)
         if isinstance(v, list):
             return "[" + ",".join(canon(x) for x in v) + "]"
-        return "{" + ",".join(json.dumps(k) + ":" + canon(v[k]) for k in sorted(v)) + "}"
+        return "{" + ",".join(json.dumps(k, ensure_ascii=False) + ":" + canon(v[k]) for k in sorted(v)) + "}"
     b = {k: v for k, v in body.items() if k != "sig"}
     return canon(b).encode()
 

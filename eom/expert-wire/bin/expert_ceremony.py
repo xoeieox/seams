@@ -19,7 +19,7 @@ Acts (all against the live node-one plane unless --dry-run):
 
 "Manual for v0" is a tooling note only (§12-A): this script is the thin ceremony.
 """
-import argparse, base64, json, os, subprocess, sys, urllib.request
+import argparse, base64, json, os, subprocess, sys, urllib.error, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import attest_core as ac
@@ -55,8 +55,13 @@ def http_json(url, payload=None, method=None):
     data = json.dumps(payload).encode() if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"content-type": "application/json"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        return json.loads(r.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        print(json.dumps({"http_error": e.code, "url": url, "body": e.read().decode()[:400]}),
+              file=sys.stderr)
+        raise
 
 
 def canonical_body(body):
@@ -112,7 +117,7 @@ def main():
 
     # 4. attest field set registered in the kind-registry path (kind 1004 pattern):
     # kind-10099 registration deposit, signed by the expert key.
-    reg_body = {"kind": 10099, "node_key": node_key,
+    reg_body = {"op": "emit", "kind": 10099, "node_key": node_key,
                 "payload": {"registered_kind": ATTEST_KIND, "schema": ATTEST_ROW_SCHEMA,
                             "registrant_node_key": node_key},
                 "ts": ac.now_utc()}

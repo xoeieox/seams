@@ -1,0 +1,120 @@
+{
+ "cycle": "seams-expert-wire-v0/F-first-dogfood",
+ "ts_start": "2026-12-14T22:00:07.294Z",
+ "bootstrap": {
+  "rc": 0,
+  "out": "bootstrapped: ['mem_latest', 'seams_ledger', 'seams_ledger_no_delete', 'seams_ledger_no_update', 'seams_ledger_writer_floor']"
+ },
+ "question": "What does the estate corpus say about the request|reply envelope and the owner-key gate?",
+ "answer_absent": false,
+ "citations": [
+  {
+   "path": "infra/rag-endpoints",
+   "content_sha256": "057e381a96993be965625115e86dd2a4cbdf380f736863ed2c41b4b934329d6b"
+  },
+  {
+   "path": "pattern/rename-propagation",
+   "content_sha256": "158e0b79017b1e26019c7a754a33f077bc3ef2c9f756fba02d0a51ac4ceaafb0"
+  },
+  {
+   "path": "infra/pushover",
+   "content_sha256": "9621608733516f98f250b70fab4c5c2e918acacbf4c607bfb1d371eac9b2f879"
+  },
+  {
+   "path": "architecture/awake-unified",
+   "content_sha256": "af5e7b5488e24ce2da6e68532999605a9ed2c166d199af01588cc49a43f3fd1b"
+  },
+  {
+   "path": "infra/room-rag",
+   "content_sha256": "455a489200c9b1d7d671ac8bf2efba12359372e94be7658cfaa74ca891bcd5e0"
+  }
+ ],
+ "answer_artifact": {
+  "home": "/srv/seams-content/content (BRIX, keeper custody)",
+  "local_copy": "/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/answers/e53915c260ae78ec8087a36505ded650519df38cf34cd3b1ba9d7a485aea5d7e.md",
+  "sha256": "e53915c260ae78ec8087a36505ded650519df38cf34cd3b1ba9d7a485aea5d7e"
+ },
+ "attest_row_v1": {
+  "ok": true,
+  "key": "attest:992a104bc533c6e0190af45fbf103729f15e2e35034c18d7fce9693a59bad15d",
+  "version": 1,
+  "question_hash": "992a104bc533c6e0190af45fbf103729f15e2e35034c18d7fce9693a59bad15d",
+  "namespace": "km-qa",
+  "owner": "keeper",
+  "writer": "dc5ef8bfea55c2db",
+  "lease": "downgraded",
+  "writer_verified": 0,
+  "ts": "2026-12-14T22:00:07.350Z",
+  "sig": "/y/3Wn2xeAHwBWUXIyizOMy1aHYLxGmZHlhAF4qcWuv29r0UrzmRSp8j8o2Ow/TTrHB8XrBOfJOdqxfjXkhfCA==",
+  "canonical_sha": "570ff35871560d9d3d9adcf541cd45c81fbcb72688c8c72cdf56051662acc68e",
+  "supersedes": null,
+  "proofs": {
+   "P5_true_utc": true,
+   "P4_exact_key_readback": true
+  }
+ },
+ "pin_published": {
+  "pin_range": "public-projection",
+  "range_head_n": 1,
+  "range_head_chain": "570ff35871560d9d3d9adcf541cd45c81fbcb72688c8c72cdf56051662acc68e",
+  "published_at": "2026-12-14T22:00:07.395Z"
+ },
+ "pin_recompute": {
+  "published": {
+   "pin_range": "public-projection",
+   "range_head_n": 1,
+   "range_head_chain": "570ff35871560d9d3d9adcf541cd45c81fbcb72688c8c72cdf56051662acc68e",
+   "published_at": "2026-12-14T22:00:07.395Z"
+  },
+  "independent": {
+   "pin_range": "public-projection",
+   "range_head_n": 1,
+   "range_head_chain": "570ff35871560d9d3d9adcf541cd45c81fbcb72688c8c72cdf56051662acc68e"
+  },
+  "pass": true
+ },
+ "view_parity": {
+  "name": "seams-fyi-view",
+  "derived_from": "/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/ledger.db",
+  "view_rows": 1,
+  "source_attest_rows": 1,
+  "view_sha": "178a0fe6d0e52e0ec2a52c8872dcf735a82257303b60fef6438c75fc556d9a08",
+  "parity": "pass",
+  "rebuilt_at": "2026-12-14T22:00:07.421Z"
+ },
+ "feed_rows": 1,
+ "feed_binding_marker_visible": true,
+ "attest_row_v2_superseding": {
+  "ok": true,
+  "key": "attest:992a104bc533c6e0190af45fbf103729f15e2e35034c18d7fce9693a59bad15d",
+  "version": 2,
+  "question_hash": "992a104bc533c6e0190af45fbf103729f15e2e35034c18d7fce9693a59bad15d",
+  "namespace": "km-qa",
+  "owner": "keeper",
+  "writer": "dc5ef8bfea55c2db",
+  "lease": "downgraded",
+  "writer_verified": 0,
+  "ts": "2026-12-14T22:00:07.449Z",
+  "sig": "RhTYV0dt9pa+c79ZEQAmNphcgjz4WnpkJM/+fSRJhTMMclVnf/7dM/Rq4QNrujl6q9ucbwQeXQnOIls3y3cgCg==",
+  "canonical_sha": "c76cf846263da4e9a8a822cb2ead4ed33882e6b05eb661689650f1f1e700e5fa",
+  "supersedes": {
+   "version": 1,
+   "chain_sha": "570ff35871560d9d3d9adcf541cd45c81fbcb72688c8c72cdf56051662acc68e"
+  },
+  "proofs": {
+   "P5_true_utc": true,
+   "P4_exact_key_readback": true
+  }
+ },
+ "supersession": {
+  "v2_ok": true,
+  "v2_supersedes": {
+   "version": 1,
+   "chain_sha": "570ff35871560d9d3d9adcf541cd45c81fbcb72688c8c72cdf56051662acc68e"
+  },
+  "old_row_still_signature_verifiable": true,
+  "old_row_untouched": true
+ },
+ "gate": "pass",
+ "ts_end": "2026-12-14T22:00:07.497Z"
+}

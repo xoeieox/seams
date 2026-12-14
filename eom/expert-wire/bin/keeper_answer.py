@@ -9,17 +9,29 @@ Absence is a first-class answer: "the corpus does not hold this" (§3), returned
 The answer ARTIFACT is written by the caller to the cited-region home under keeper custody on
 BRIX (§4.2); this module returns the artifact text + citations, never the home itself.
 """
-import hashlib, json, subprocess, sys
+import hashlib, json, re, subprocess, sys
+
+
+def fts_query(question, max_tokens=8):
+    """v0 index-layer query: distinctive alphanumeric tokens OR-ed (a whole-question
+    phrase is too strict; the index layer is the scope boundary, not a parser)."""
+    toks = re.findall(r"[A-Za-z0-9]+", question)
+    stop = {"what", "does", "the", "is", "of", "and", "a", "an", "to", "in", "on", "for", "say", "about"}
+    toks = [t for t in toks if t.lower() not in stop][:max_tokens]
+    expr = " OR ".join(toks) if toks else question.replace("'", "''")
+    return f"'{expr}'"   # SQL single-quoted FTS expression (OR inside the string)
 
 
 def mem_fts(query, limit=5):
-    """FTS over the estate corpus (mem.db on BRIX). Returns [{key, snippet}]."""
-    q = query.replace("'", "''")
-    cmd = (f"ssh jellyfish@100.100.52.102 \"sqlite3 /data/memory/mem.db "
-           f"'SELECT key, snippet(memories_fts, 1, \"[\", \"]\", \"…\", 12) FROM memories_fts "
-           f"WHERE memories_fts MATCH \\\"{q}\\\" LIMIT {limit}'\"")
+    """FTS over the estate corpus (mem.db on BRIX). Returns [{key, snippet}].
+    SQL travels via stdin (no shell quoting of the query)."""
+    q = fts_query(query) if " OR " not in query else query
+    sql = (f"SELECT key, snippet(memories_fts, 1, '[', ']', '…', 12) "
+           f"FROM memories_fts WHERE memories_fts MATCH {q} LIMIT {limit}")
     try:
-        out = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=20).stdout
+        out = subprocess.run(["ssh", "jellyfish@100.100.52.102",
+                              "sqlite3 /data/memory/mem.db"],
+                             input=sql, capture_output=True, text=True, timeout=20).stdout
     except Exception:
         return []
     hits = []

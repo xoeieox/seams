@@ -74,6 +74,15 @@ class TestCore(unittest.TestCase):
         r = ac.render_row(env)
         self.assertEqual(r["binding"], "binding-unproven")   # visible-in-feed (R9)
 
+    def test_canonical_bytes_nonascii_matches_js(self):
+        # JS JSON.stringify leaves non-ASCII raw; Python json.dumps escapes by default.
+        # The node-one plane verifies sigs over JS canonical bytes (REQ-SIGN-1), so the
+        # canonical bytes must NOT contain \u escapes (regression: the § in a schema title).
+        body = {"t": "§4.1/§4.3"}
+        cb = ac.canonical_bytes(body).decode()
+        self.assertNotIn("\\u", cb)
+        self.assertIn("§", cb)
+
     def test_pin_empty_range(self):
         self.assertEqual(ac.compute_pin([]), {"range_head_n": 0, "range_head_chain": ac.PIN_EMPTY_HEAD})
 
