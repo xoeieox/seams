@@ -1,0 +1,142 @@
+{
+ "cycle": "seams-expert-wire-v0/F-first-dogfood",
+ "ts_start": "2026-12-14T22:09:01.111Z",
+ "bootstrap": {
+  "rc": 0,
+  "out": "bootstrapped: ['mem_latest', 'seams_ledger', 'seams_ledger_no_delete', 'seams_ledger_no_update', 'seams_ledger_writer_floor']"
+ },
+ "question": "How does the seams-lend/0 lease downgrade path behave at write time when the lease is missing or expired?",
+ "answer_absent": false,
+ "citations": [
+  {
+   "path": "fix/ttrpg-kyma-rename-2026-03-19",
+   "content_sha256": "cb6d573e5ed60088bcc8fdc82f242754d23f9f3c4a2fa67b99776e5e7adb8c27",
+   "hash_of": "document"
+  },
+  {
+   "path": "infra/chub-symlink",
+   "content_sha256": "44315b58ec13a5ba5274183756fc15d7d7b7b54630099596590b03cb9b05c5b0",
+   "hash_of": "document"
+  },
+  {
+   "path": "infra/pushover",
+   "content_sha256": "e61ddcad2e23b6535c2d6f72480dbce9f69fba5c8176c556e9c403308c97e30e",
+   "hash_of": "document"
+  },
+  {
+   "path": "infra/openclaw",
+   "content_sha256": "cd15953071a107aa5912f2696607407df9319aaf49046f3cfb14564e3c6646d4",
+   "hash_of": "document"
+  },
+  {
+   "path": "architecture/vault-audit",
+   "content_sha256": "722efeb543d2066ac984e80aab599e064ba02d6ae15d1f47e828c335e044e9ad",
+   "hash_of": "document"
+  }
+ ],
+ "answer_artifact": {
+  "home": "/srv/seams-content/content (BRIX, keeper custody)",
+  "local_copy": "/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/answers/77eebb2c6f7e09ce1bea310cd49e754bd919c78cc975946ffae0d0b1b2d6bfdf.md",
+  "sha256": "77eebb2c6f7e09ce1bea310cd49e754bd919c78cc975946ffae0d0b1b2d6bfdf"
+ },
+ "attest_row_v1": {
+  "ok": true,
+  "key": "attest:fe4e3280b6162a1b2d394964794d2e5cbfa992f9ba7be6eb775c3656b143d2d5",
+  "version": 3,
+  "question_hash": "fe4e3280b6162a1b2d394964794d2e5cbfa992f9ba7be6eb775c3656b143d2d5",
+  "namespace": "km-qa",
+  "owner": "keeper",
+  "writer": "dc5ef8bfea55c2db",
+  "lease": "downgraded",
+  "writer_verified": 0,
+  "ts": "2026-12-14T22:09:01.172Z",
+  "sig": "BE01QFCVAUhJ2hY4dZXf0eKNDHQJqp7Pydcuw+UyEFR9Ixp7/HUsh+Ze8COujTpu7V29y9qCodqfKYs3aNF7BQ==",
+  "canonical_sha": "0a918b1db564db04b62f5ba12298af0b198bacdb0c3e56531c6b95d87a3cfd5c",
+  "supersedes": {
+   "version": 2,
+   "chain_sha": "7b0819f19ce9a67474599a7693fc9700077a451cd0d4679fdc94fd36a126d38a"
+  },
+  "proofs": {
+   "P5_true_utc": true,
+   "P4_exact_key_readback": true
+  }
+ },
+ "pin_published": {
+  "pin_range": "public-projection",
+  "range_head_n": 5,
+  "range_head_chain": "0a918b1db564db04b62f5ba12298af0b198bacdb0c3e56531c6b95d87a3cfd5c",
+  "published_at": "2026-12-14T22:09:01.218Z"
+ },
+ "pin_recompute": {
+  "published": {
+   "pin_range": "public-projection",
+   "range_head_n": 5,
+   "range_head_chain": "0a918b1db564db04b62f5ba12298af0b198bacdb0c3e56531c6b95d87a3cfd5c",
+   "published_at": "2026-12-14T22:09:01.218Z"
+  },
+  "independent": {
+   "pin_range": "public-projection",
+   "range_head_n": 5,
+   "range_head_chain": "0a918b1db564db04b62f5ba12298af0b198bacdb0c3e56531c6b95d87a3cfd5c"
+  },
+  "pass": true
+ },
+ "view_parity": {
+  "name": "seams-fyi-view",
+  "derived_from": "/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/ledger.db",
+  "view_rows": 2,
+  "resolved_projection_rows": 2,
+  "source_attest_rows": 5,
+  "superseded_rows": 3,
+  "view_sha": "47c39692b13a2d6829919e1df110bf33557b95ad23f3303ed9486b3029848652",
+  "parity": "pass",
+  "rebuilt_at": "2026-12-14T22:09:01.244Z"
+ },
+ "feed_rows": 2,
+ "feed_superseded_rows": 3,
+ "feed_binding_marker_visible": true,
+ "attest_row_v2_superseding": {
+  "ok": true,
+  "key": "attest:fe4e3280b6162a1b2d394964794d2e5cbfa992f9ba7be6eb775c3656b143d2d5",
+  "version": 4,
+  "question_hash": "fe4e3280b6162a1b2d394964794d2e5cbfa992f9ba7be6eb775c3656b143d2d5",
+  "namespace": "km-qa",
+  "owner": "keeper",
+  "writer": "dc5ef8bfea55c2db",
+  "lease": "downgraded",
+  "writer_verified": 0,
+  "ts": "2026-12-14T22:09:01.273Z",
+  "sig": "Jz2XaXk00VwX/m+BnJeA56JaCXZA0gM4kelp+i+0NKCy47aF5Cnx9/PZwstUfJvfvo2ooCh0D12MXiu0CV15Aw==",
+  "canonical_sha": "88fd296a2a3c67e4a3828dbd6ced93450f6e13fced848e405dff7453ab162e5c",
+  "supersedes": {
+   "version": 3,
+   "chain_sha": "0a918b1db564db04b62f5ba12298af0b198bacdb0c3e56531c6b95d87a3cfd5c"
+  },
+  "proofs": {
+   "P5_true_utc": true,
+   "P4_exact_key_readback": true
+  }
+ },
+ "supersession": {
+  "v2_ok": true,
+  "v2_supersedes": {
+   "version": 3,
+   "chain_sha": "0a918b1db564db04b62f5ba12298af0b198bacdb0c3e56531c6b95d87a3cfd5c"
+  },
+  "old_row_still_signature_verifiable": true,
+  "old_row_untouched": true
+ },
+ "view_parity_final": {
+  "name": "seams-fyi-view",
+  "derived_from": "/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/ledger.db",
+  "view_rows": 2,
+  "resolved_projection_rows": 2,
+  "source_attest_rows": 6,
+  "superseded_rows": 4,
+  "view_sha": "838d479a14704d48082786d56337f95d4ff0c9ed67f48ccba8407e634c65df14",
+  "parity": "pass",
+  "rebuilt_at": "2026-12-14T22:09:01.348Z"
+ },
+ "gate": "pass",
+ "ts_end": "2026-12-14T22:09:01.351Z"
+}

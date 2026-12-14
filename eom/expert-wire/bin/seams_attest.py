@@ -14,7 +14,9 @@ Attest law (SPEC-wire §4-§5):
     pointers + attestations only, never raw bytes; binding always "binding-unproven".
   - supersession-per-question-hash: a re-ask APPENDS a superseding row (version+1 per
     question_hash key); appends never rewrite; every row stays signature-verifiable.
-  - WITHHELD-as-row: answer_state="withheld" carries no answer_pointer (§8.4).
+  - WITHHELD-as-row: answer_state="withheld" (corpus-consent ONLY, §8.4) carries no
+    answer_pointer; absent (§3) and timeout (§6) are first-class states, also pointer-free.
+    Pointer law: answer_pointer iff answered.
   - answer artifact home + content-addressed pointer (§4.2): pointer = {home, sha256}.
 
 Ledger: the append-only seams_ledger table (ledger_bootstrap.py DDL, no schema change -
@@ -52,7 +54,14 @@ def main():
     ap.add_argument("--visibility", default=ac.DEFAULT_VISIBILITY,
                     help="public|less-public|projection-excluded (default less-public, fail-closed)")
     ap.add_argument("--consent-class", default=None)
-    ap.add_argument("--withheld", action="store_true", help="answer withheld for corpus-consent reasons")
+    ap.add_argument("--answer-state", default="answered",
+                    choices=("answered", "withheld", "absent", "timeout"),
+                    help="answered | withheld (corpus-consent ONLY, §8.4) | absent "
+                         "(corpus-absent, first-class, §3) | timeout (~5s synth, §6)")
+    ap.add_argument("--withheld", action="store_true",
+                    help="alias for --answer-state withheld (consent-withheld only)")
+    ap.add_argument("--seat", default=None,
+                    help="invoking seat recorded in gate-events (housekeeping: never hardcoded)")
     ap.add_argument("--lease", default=None, help="seams-lend/0 lease JSON")
     ap.add_argument("--owner-map", required=True, help="JSON namespace->owner")
     ap.add_argument("--erah-pub", required=True, help="pinned Erah ed25519 public key, base64 raw32")
@@ -98,15 +107,16 @@ def main():
             lease_state, writer_verified = "verified", 1
 
     # envelope + validator (fail-closed: invalid envelope never deposits)
+    state = "withheld" if args.withheld else args.answer_state
     ap_ptr = None
-    if not args.withheld:
+    if state == "answered":
         if not args.answer_home or not args.answer_sha:
             fail(7, "answered row needs --answer-home and --answer-sha (pointers, never bytes)")
         ap_ptr = ac.answer_pointer(args.answer_home, args.answer_sha)
     env = ac.build_attest_envelope(qh, ap_ptr, args.corpus_head_ref,
                                    visibility_class=args.visibility,
                                    consent_class=args.consent_class,
-                                   answer_state="withheld" if args.withheld else "answered")
+                                   answer_state=state)
     errs = ac.validate_attest_envelope(env)
     if errs:
         fail(7, "attest envelope invalid", {"errors": errs})
@@ -153,7 +163,8 @@ def main():
 
     if args.gate_log:
         with open(args.gate_log, "a") as f:
-            f.write(json.dumps({"ts": ts, "seat": "neo", "action": "attest-write", "namespace": args.namespace,
+            f.write(json.dumps({"ts": ts, "seat": args.seat or "unattributed",
+                                "action": "attest-write", "namespace": args.namespace,
                                 "owner": owner, "question_hash": qh, "writer": writer_id, "version": ver,
                                 "visibility": args.visibility, "answer_state": env["answer_state"],
                                 "lease": lease_state, "writer_verified": writer_verified,

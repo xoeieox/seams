@@ -67,19 +67,47 @@ def synth(question):
                     "absent": True, "timeout": True}
 
 
+def answer_state_of(ans):
+    """F2 fix (2026-12-14): the three-way answer-state mapping. The ~5s synthesis timeout
+    (§6) maps to `timeout`; corpus-absent maps to `absent` - a first-class answer attested
+    as absent (§3); otherwise `answered`. WITHHELD is reserved for corpus-consent
+    withholding (§8.4) and is never a catch-all for absence or timeout."""
+    if ans.get("timeout"):
+        return "timeout"
+    if ans.get("absent"):
+        return "absent"
+    return "answered"
+
+
 def append_attest(ans, opt_out):
     vis = "projection-excluded" if opt_out else ac.DEFAULT_VISIBILITY
+    # M3 fix (2026-12-14): consent_class populated from the ask-time notice (§8.4/§4.1):
+    # asker-consent by default (disclosed at ask time), asker-opt-out when the zero-cost
+    # opt-out is exercised - honored end to end with visibility=projection-excluded.
+    consent = "asker-opt-out" if opt_out else "asker-consent"
     import hashlib
-    sha = hashlib.sha256(ans["artifact_text"].encode()).hexdigest()
+    text = ans["artifact_text"]
+    sha = hashlib.sha256(text.encode()).hexdigest()
     home = STATE["answer_home"]
+    # F3 fix (2026-12-14): write the content-addressed answer artifact to its home BEFORE
+    # the row appends, so the pointer never dangles (§4.2 retention floor is enforceable
+    # at the edge). Fail-closed: no artifact, no row.
+    art_path = os.path.join(home, sha + ".md")
+    try:
+        os.makedirs(home, exist_ok=True)
+        with open(art_path, "w") as f:
+            f.write(text)
+    except OSError as e:
+        return {"ok": False, "error": f"artifact_write_failed: {e}"}
+    state = answer_state_of(ans)
     cmd = [sys.executable, os.path.join(HERE, "seams_attest.py"),
            "--db", STATE["ledger"], "--key", STATE["key"], "--namespace", STATE["namespace"],
            "--question", ans["question"], "--answer-home", home, "--answer-sha", sha,
            "--corpus-head-ref", ans.get("corpus_head_ref", STATE["corpus_head_ref"]),
-           "--visibility", vis, "--gate-log", STATE["gate_log"],
+           "--visibility", vis, "--consent-class", consent,
+           "--answer-state", state, "--seat", "seams-expert-face",
+           "--gate-log", STATE["gate_log"],
            "--owner-map", STATE["owner_map"], "--erah-pub", STATE["erah_pub"]]
-    if ans.get("absent"):
-        cmd.append("--withheld")
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
     try:
         return json.loads(r.stdout.strip().splitlines()[-1])
@@ -143,7 +171,7 @@ class H(BaseHTTPRequestHandler):
         except Exception:
             priv = None
         reply = {"op": "reply", "question_hash": ac.question_hash(q),
-                 "answer_state": ans.get("answer_state", "withheld" if ans.get("absent") else "answered"),
+                 "answer_state": answer_state_of(ans),
                  "citations": ans.get("citations", []), "ts": ac.now_utc()}
         if priv:
             reply["node_key"] = "key:ed25519:" + ac.pub_b64_of(priv)

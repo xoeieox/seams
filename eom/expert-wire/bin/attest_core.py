@@ -12,7 +12,8 @@ from the landed T1-T10 write-path leg (seams-writepath/bin/seams_write.py):
 Attest row law (SPEC-wire §4.1): pointers + attestations only, never raw bytes.
 The row content envelope carries the six declared field additions (§4.3):
   question_hash, answer_pointer, corpus_head_ref, visibility_class, consent_class,
-  binding - plus answer_state (answered|withheld, §8.4) and supersession pointers.
+  binding - plus answer_state (answered|withheld|absent|timeout, §3/§6/§8.4) and
+  supersession pointers.
 binding is ALWAYS "binding-unproven" until the provenance-timestamp field + pubkey
 route land (R5); no "verifiable" claim ships before that.
 
@@ -30,7 +31,11 @@ ATTEST_FIELDS = ("question_hash", "answer_pointer", "corpus_head_ref",
 BINDING_UNPROVEN = "binding-unproven"
 VISIBILITY_CLASSES = ("public", "less-public", "projection-excluded")
 DEFAULT_VISIBILITY = "less-public"          # fail-closed secrecy-ladder default (§4.1)
-ANSWER_STATES = ("answered", "withheld")    # WITHHELD is an answer-level state (§8.4)
+# Answer states (§3/§6/§8.4; F2 fix 2026-12-14): absent = corpus-absent, a first-class
+# answer "attested as absent" (§3); timeout = the ~5s synthesis timeout (§6), distinct
+# from absence; withheld = corpus-consent withholding ONLY (§8.4), never a catch-all.
+# Pointer law: answer_pointer iff answered; withheld/absent/timeout carry none.
+ANSWER_STATES = ("answered", "withheld", "absent", "timeout")
 KIND = "attest"                              # one of the five registered ledger kinds
 
 # Named pin-range config value (§7, Erah ruling 2026-12-14 13:45 PST): the pin ranges
@@ -146,8 +151,8 @@ def validate_attest_envelope(env):
     st = env.get("answer_state")
     if st not in ANSWER_STATES:
         errs.append(f"answer_state {st!r} not in {ANSWER_STATES}")
-    if st == "withheld" and env.get("answer_pointer") is not None:
-        errs.append("withheld row must not carry an answer_pointer")
+    if st in ("withheld", "absent", "timeout") and env.get("answer_pointer") is not None:
+        errs.append(f"{st} row must not carry an answer_pointer (pointer iff answered)")
     if st == "answered":
         ap = env.get("answer_pointer")
         if not isinstance(ap, dict) or "home" not in ap or "sha256" not in ap:

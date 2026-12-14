@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test battery for Seams Expert Wire v0 (components A-F). Run: python3 -m unittest discover
 -eom/expert-wire/tests -v  (or python3 tests/test_expert_wire.py from eom/expert-wire)."""
-import json, os, sqlite3, subprocess, sys, tempfile, unittest
+import json, os, sqlite3, subprocess, sys, tempfile, unittest, hashlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(HERE, "..", "bin")
@@ -167,6 +167,144 @@ class TestPublisherRelay(unittest.TestCase):
         rec = json.load(open(par))
         self.assertEqual(rec["parity"], "pass")
         self.assertEqual(rec["view_rows"], 1)
+
+    def test_view_resolves_latest_per_question_hash(self):
+        # Mirror bend 1: the feed must NOT show both v1 and v2 of the same question.
+        db = boot_ledger()
+        write_row(db, "dup q?")
+        write_row(db, "dup q?")            # v2 supersedes v1
+        import seams_fyi_relay as relay
+        rows, superseded = relay.derive_view(db)
+        self.assertEqual(len(rows), 1)     # latest-per-question-hash only
+        self.assertEqual(superseded, 1)    # supersession count surfaced, rows excluded
+
+    def test_parity_exact_equality(self):
+        # M1: parity is EXACT (view == resolved projection), not one-sided <=.
+        db = boot_ledger()
+        write_row(db, "p1?")
+        write_row(db, "p1?")               # superseded -> resolved to 1
+        write_row(db, "p2?")
+        par = os.path.join(tempfile.mkdtemp(), "parity.json")
+        subprocess.run([sys.executable, os.path.join(BIN, "seams_fyi_relay.py"), "--db", db,
+                        "--parity-out", par], capture_output=True, text=True, check=True)
+        rec = json.load(open(par))
+        self.assertEqual(rec["parity"], "pass")
+        self.assertEqual(rec["view_rows"], rec["resolved_projection_rows"])
+        self.assertEqual(rec["view_rows"], 2)      # p1 resolved to 1 + p2
+        self.assertEqual(rec["superseded_rows"], 1)
+
+    def test_pin_age_surfaced(self):
+        # M2: pin age (time since pin computation) is computable and surfaced by the feed.
+        import seams_fyi_relay as relay
+        pin = {"published_at": "2026-12-14T13:00:00.000Z"}
+        age = relay.pin_age_seconds(pin)
+        self.assertIsInstance(age, float)
+        self.assertGreater(age, 0)
+        self.assertIsNone(relay.pin_age_seconds(None))
+        self.assertIsNone(relay.pin_age_seconds({"published_at": "garbage"}))
+
+
+class TestAnswerStates(unittest.TestCase):
+    def test_absent_timeout_withheld_mappings(self):
+        # F2: corpus-absent -> absent (first-class, §3); 5s timeout -> timeout (§6);
+        # WITHHELD stays consent-withheld only (§8.4). All pointer-free.
+        db = boot_ledger()
+        for state in ("absent", "timeout", "withheld"):
+            rc, r = write_row(db, f"state {state}?", extra=["--answer-state", state])
+            self.assertEqual(rc, 0, f"{state} row refused")
+            con = sqlite3.connect(db)
+            env = json.loads(con.execute("SELECT content FROM seams_ledger WHERE key=?",
+                                         (r["key"],)).fetchone()[0])["a"]
+            con.close()
+            self.assertEqual(env["answer_state"], state)
+            self.assertIsNone(env["answer_pointer"])
+
+    def test_reach_state_mapping(self):
+        import reach_server as rs
+        self.assertEqual(rs.answer_state_of({"absent": True}), "absent")
+        self.assertEqual(rs.answer_state_of({"timeout": True, "absent": True}), "timeout")
+        self.assertEqual(rs.answer_state_of({"absent": False}), "answered")
+
+    def test_validator_state_pointer_law(self):
+        env = ac.build_attest_envelope("b" * 64, None, "head", answer_state="absent")
+        self.assertEqual(ac.validate_attest_envelope(env), [])
+        bad = dict(env); bad["answer_pointer"] = ac.answer_pointer("/h", "a" * 64)
+        self.assertTrue(any("absent" in e for e in ac.validate_attest_envelope(bad)))
+        t = ac.build_attest_envelope("b" * 64, None, "head", answer_state="timeout")
+        self.assertEqual(ac.validate_attest_envelope(t), [])
+
+
+class TestLivePath(unittest.TestCase):
+    def _live_state(self, db, home, glog):
+        import reach_server as rs
+        old = dict(rs.STATE)
+        rs.STATE.update({"ledger": db, "key": LAB_KEY, "answer_home": home,
+                         "owner_map": OMAP, "erah_pub": ERAH_PUB, "gate_log": glog,
+                         "namespace": "km-qa", "corpus_head_ref": "test-head"})
+        self.addCleanup(rs.STATE.update, old)
+        return rs
+
+    def test_live_path_writes_artifact_before_row(self):
+        # F3: the live path writes the content-addressed artifact to its home BEFORE the
+        # row appends; the row pointer matches the artifact on disk.
+        db = boot_ledger()
+        home = tempfile.mkdtemp()
+        rs = self._live_state(db, home, os.path.join(tempfile.mkdtemp(), "gate.jsonl"))
+        ans = {"question": "live artifact?", "artifact_text": "the answer body",
+               "absent": False, "citations": []}
+        rec = rs.append_attest(ans, opt_out=False)
+        self.assertTrue(rec["ok"], rec)
+        sha = hashlib.sha256(b"the answer body").hexdigest()
+        art = os.path.join(home, sha + ".md")
+        self.assertTrue(os.path.exists(art))
+        self.assertEqual(open(art).read(), "the answer body")
+        con = sqlite3.connect(db)
+        env = json.loads(con.execute("SELECT content FROM seams_ledger WHERE key=?",
+                          ("attest:" + ac.question_hash("live artifact?"),)).fetchone()[0])["a"]
+        con.close()
+        self.assertEqual(env["answer_pointer"], {"home": home, "sha256": sha})
+        # M3: consent populated from the ask-time notice (default = asker-consent)
+        self.assertEqual(env["consent_class"], "asker-consent")
+        self.assertEqual(env["visibility_class"], "less-public")
+
+    def test_live_path_opt_out_end_to_end(self):
+        # M3: projection-excluded opt-out honored end to end (visibility + consent_class).
+        db = boot_ledger()
+        rs = self._live_state(db, tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "g.jsonl"))
+        ans = {"question": "opt out?", "artifact_text": "body", "absent": False}
+        rec = rs.append_attest(ans, opt_out=True)
+        self.assertTrue(rec["ok"], rec)
+        con = sqlite3.connect(db)
+        env = json.loads(con.execute("SELECT content FROM seams_ledger WHERE key=?",
+                          ("attest:" + ac.question_hash("opt out?"),)).fetchone()[0])["a"]
+        con.close()
+        self.assertEqual(env["visibility_class"], "projection-excluded")
+        self.assertEqual(env["consent_class"], "asker-opt-out")
+
+
+class TestHousekeeping(unittest.TestCase):
+    def test_gate_seat_not_hardcoded(self):
+        # Housekeeping: gate-events records the INVOKING seat, not a hardcoded "neo".
+        db = boot_ledger()
+        glog = os.path.join(tempfile.mkdtemp(), "g.jsonl")
+        cmd = [sys.executable, os.path.join(BIN, "seams_attest.py"), "--db", db, "--key", LAB_KEY,
+               "--namespace", "km-qa", "--question", "seat?", "--answer-home", "/h",
+               "--answer-sha", "a" * 64, "--corpus-head-ref", "h", "--owner-map", OMAP,
+               "--erah-pub", ERAH_PUB, "--seat", "pm-seat", "--gate-log", glog]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        event = json.loads(open(glog).read().splitlines()[0])
+        self.assertEqual(event["seat"], "pm-seat")
+
+    def test_citation_hashes_document_not_snippet(self):
+        # M4: citation content_sha256 pins the cited DOCUMENT content; snippet-hash is a
+        # flagged fallback, never silent.
+        import keeper_answer as ka
+        c = ka.cite("memkey", b"doc bytes")
+        self.assertEqual(c["content_sha256"], hashlib.sha256(b"doc bytes").hexdigest())
+        self.assertEqual(c["hash_of"], "document")
+        c2 = ka.cite("memkey", "snip", hash_of="snippet")
+        self.assertEqual(c2["hash_of"], "snippet")
 
 
 if __name__ == "__main__":

@@ -23,11 +23,17 @@ def fts_query(question, max_tokens=8):
 
 
 def mem_fts(query, limit=5):
-    """FTS over the estate corpus (mem.db on BRIX). Returns [{key, snippet}].
-    SQL travels via stdin (no shell quoting of the query)."""
+    """FTS over the estate corpus (mem.db on BRIX). Returns [{key, snippet, content}].
+    SQL travels via stdin (no shell quoting of the query). The cited DOCUMENT content rides
+    the same query via the external-content FTS5 join (M4 fix 2026-12-14): hex(CAST(...))
+    keeps it newline-free for line parsing; the citation hashes the document, not the
+    snippet. If content is ever unavailable, the caller falls back to snippet-hash with
+    hash_of='snippet' flagged."""
     q = fts_query(query) if " OR " not in query else query
-    sql = (f"SELECT key, snippet(memories_fts, 1, '[', ']', '…', 12) "
-           f"FROM memories_fts WHERE memories_fts MATCH {q} LIMIT {limit}")
+    sql = (f"SELECT m.key, snippet(memories_fts, 1, '[', ']', '…', 12), "
+           f"hex(CAST(m.content AS BLOB)) "
+           f"FROM memories_fts JOIN memories m ON m.rowid = memories_fts.rowid "
+           f"WHERE memories_fts MATCH {q} LIMIT {limit}")
     try:
         out = subprocess.run(["ssh", "jellyfish@100.100.52.102",
                               "sqlite3 /data/memory/mem.db"],
@@ -37,8 +43,13 @@ def mem_fts(query, limit=5):
     hits = []
     for line in out.strip().splitlines():
         if "|" in line:
-            k, snip = line.split("|", 1)
-            hits.append({"key": k, "snippet": snip})
+            parts = line.split("|")
+            k, snip, hexc = parts[0], parts[1], parts[-1]
+            try:
+                content = bytes.fromhex(hexc)
+            except ValueError:
+                content = None
+            hits.append({"key": k, "snippet": snip, "content": content})
     return hits
 
 
@@ -53,16 +64,28 @@ def vault_grep(term, limit=3):
     return [p.strip() for p in out.splitlines() if p.strip()]
 
 
-def cite(path_or_key, content):
-    """Citation = corpus path + content hash (§3: cites sources on every claim)."""
-    return {"path": path_or_key, "content_sha256": hashlib.sha256(content.encode()).hexdigest()}
+def cite(path_or_key, content, hash_of="document"):
+    """Citation = corpus path + content hash (§3: cites sources on every claim).
+
+    M4 choice (fixpass 2026-12-14, documented in the row-schema law): the hash pins the
+    CITED DOCUMENT's full content (memories.content via the FTS5 external-content join),
+    not the FTS snippet - mem.db provides the document cheaply at query time, so the
+    snippet-hash overclaim is closed here rather than by renaming. Upgrade path: if a
+    future corpus store exposes a per-document hash directly, pin that; a store that
+    cannot supply document content falls back to hash_of='snippet' (flagged, never silent).
+    """
+    if isinstance(content, str):
+        content = content.encode()
+    return {"path": path_or_key, "content_sha256": hashlib.sha256(content).hexdigest(),
+            "hash_of": hash_of}
 
 
 def answer(question, corpus_head_ref):
     """Keeper-lane answer from the corpus index. Returns
     {question, corpus_head_ref, hits, citations, artifact_text, absent}."""
     hits = mem_fts(question)
-    citations = [cite(h["key"], h["snippet"]) for h in hits]
+    citations = [cite(h["key"], h["content"]) if h["content"] is not None
+                 else cite(h["key"], h["snippet"], hash_of="snippet") for h in hits]
     if not hits:
         return {"question": question, "corpus_head_ref": corpus_head_ref, "hits": [],
                 "citations": [], "artifact_text": "the corpus does not hold this", "absent": True}

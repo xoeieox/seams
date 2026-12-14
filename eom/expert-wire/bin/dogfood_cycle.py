@@ -81,6 +81,7 @@ def main():
                         "--question", args.question, "--answer-home",
                         "/srv/seams-content/content", "--answer-sha", sha,
                         "--corpus-head-ref", "dogfood-local-2026-12-14",
+                        "--seat", "neo",
                         "--gate-log", os.path.join(DOG, "gate-events.jsonl"),
                         "--owner-map", os.path.join(HERE, "..", "config", "owner-map.json"),
                         "--erah-pub", os.path.join(HERE, "..", "config", "erah.pub.b64")])
@@ -111,8 +112,9 @@ def main():
     # feed content check: the row renders as attest-presence + pointer (less-public default)
     sys.path.insert(0, HERE)
     import seams_fyi_relay as relay
-    feed = relay.derive_view(args.ledger)
+    feed, superseded = relay.derive_view(args.ledger)
     receipt["feed_rows"] = len(feed)
+    receipt["feed_superseded_rows"] = superseded
     receipt["feed_binding_marker_visible"] = all(r.get("binding") == "binding-unproven" for r in feed)
 
     # 7. supersession re-ask: same question_hash appends a superseding row; old row stays verifiable
@@ -121,6 +123,7 @@ def main():
                         "--question", args.question, "--answer-home",
                         "/srv/seams-content/content", "--answer-sha", sha,
                         "--corpus-head-ref", "dogfood-local-2026-12-14",
+                        "--seat", "neo",
                         "--gate-log", os.path.join(DOG, "gate-events.jsonl"),
                         "--owner-map", os.path.join(HERE, "..", "config", "owner-map.json"),
                         "--erah-pub", os.path.join(HERE, "..", "config", "erah.pub.b64")])
@@ -137,6 +140,12 @@ def main():
 
     gate = (row1.get("ok") and row2.get("ok") and receipt["pin_recompute"]["pass"]
             and parity["parity"] == "pass" and old_verifiable and receipt["feed_binding_marker_visible"])
+    # 8. parity RE-RUN after the final append: the receipt must reflect the final ledger
+    # state, not a point-in-time snapshot taken before the supersession re-ask (housekeeping).
+    rc, out, err = run([sys.executable, os.path.join(HERE, "seams_fyi_relay.py"),
+                        "--db", args.ledger, "--pin-file", pin_file,
+                        "--parity-out", os.path.join(DOG, "parity-receipt.json")])
+    receipt["view_parity_final"] = json.load(open(os.path.join(DOG, "parity-receipt.json")))
     receipt["gate"] = "pass" if gate else "fail"
     receipt["ts_end"] = ac.now_utc()
     json.dump(receipt, open(args.receipt, "w"), indent=1)
