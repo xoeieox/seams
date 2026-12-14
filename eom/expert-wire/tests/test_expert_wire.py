@@ -307,5 +307,87 @@ class TestHousekeeping(unittest.TestCase):
         self.assertEqual(c2["hash_of"], "snippet")
 
 
+class TestDbAccessMode(unittest.TestCase):
+    # Reader wiring fix (red team 2026-12-14): the face runs ON BRIX under systemd where
+    # the GW-side ssh subprocess dies (OSError Bad file descriptor), so every ask returned
+    # absent. EXPERT_WIRE_DB_ACCESS=local reads the corpus in-process; the DEFAULT ssh
+    # path (GW dogfood) must be preserved exactly, and both corpus paths stay env-
+    # parameterised in BOTH modes.
+
+    def _patch_run(self):
+        import keeper_answer as ka
+        calls = []
+        def fake(argv, **kw):
+            calls.append((list(argv), kw))
+            class R: pass
+            r = R(); r.stdout = ""; r.stderr = ""; r.returncode = 0
+            return r
+        old = ka.subprocess.run
+        ka.subprocess.run = fake
+        self.addCleanup(setattr, ka.subprocess, "run", old)
+        return calls
+
+    def _env(self, **kv):
+        old = {k: os.environ.get(k) for k in kv}
+        for k, v in kv.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        def restore():
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.addCleanup(restore)
+
+    def test_ssh_default_preserved(self):
+        # No EXPERT_WIRE_DB_ACCESS set -> ssh mode, byte-identical to the GW dogfood path.
+        self._env(EXPERT_WIRE_DB_ACCESS=None, EXPERT_WIRE_MEM_DB=None, EXPERT_WIRE_VAULT=None)
+        import keeper_answer as ka
+        calls = self._patch_run()
+        ka.mem_fts("cockpit project?")
+        ka.vault_grep("cockpit")
+        self.assertEqual(len(calls), 2)
+        argv, _ = calls[0]
+        self.assertEqual(argv, ["ssh", "jellyfish@100.100.52.102", "sqlite3 /data/memory/mem.db"])
+        argv, _ = calls[1]
+        self.assertEqual(argv[0], "ssh")
+        self.assertIn("/data/git/inertia-vault-working", argv[2])
+
+    def test_local_mode_issues_no_ssh(self):
+        self._env(EXPERT_WIRE_DB_ACCESS="local")
+        import keeper_answer as ka
+        calls = self._patch_run()
+        ka.mem_fts("cockpit project?")
+        ka.vault_grep("cockpit")
+        self.assertEqual(len(calls), 2)
+        argv, kw = calls[0]
+        self.assertEqual(argv, ["sqlite3", "/data/memory/mem.db"])   # no ssh, sql via stdin
+        self.assertIn("cockpit OR project", kw["input"])             # tokenisation unchanged
+        argv, _ = calls[1]
+        self.assertEqual(argv, ["grep", "-ril", "cockpit",
+                                "/data/git/inertia-vault-working"])
+        for argv, _ in calls:
+            self.assertNotIn("ssh", argv)
+
+    def test_paths_parameterised_both_modes(self):
+        import keeper_answer as ka
+        self._env(EXPERT_WIRE_DB_ACCESS="local", EXPERT_WIRE_MEM_DB="/tmp/x/custom.db",
+                  EXPERT_WIRE_VAULT="/tmp/x/vault")
+        calls = self._patch_run()
+        ka.mem_fts("q?"); ka.vault_grep("t")
+        self.assertEqual(calls[0][0], ["sqlite3", "/tmp/x/custom.db"])
+        self.assertEqual(calls[1][0], ["grep", "-ril", "t", "/tmp/x/vault"])
+        self._env(EXPERT_WIRE_DB_ACCESS="ssh", EXPERT_WIRE_MEM_DB="/tmp/x/custom.db",
+                  EXPERT_WIRE_VAULT="/tmp/x/vault")
+        calls = self._patch_run()
+        ka.mem_fts("q?"); ka.vault_grep("t")
+        self.assertEqual(calls[0][0], ["ssh", "jellyfish@100.100.52.102",
+                                       "sqlite3 /tmp/x/custom.db"])
+        self.assertIn("/tmp/x/vault", calls[1][0][2])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

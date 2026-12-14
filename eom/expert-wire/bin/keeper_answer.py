@@ -9,7 +9,27 @@ Absence is a first-class answer: "the corpus does not hold this" (§3), returned
 The answer ARTIFACT is written by the caller to the cited-region home under keeper custody on
 BRIX (§4.2); this module returns the artifact text + citations, never the home itself.
 """
-import hashlib, json, re, shlex, subprocess, sys
+import hashlib, json, os, re, shlex, subprocess, sys
+
+# Reader wiring fix (red team 2026-12-14): the face runs ON BRIX under systemd, where the
+# GW-side `ssh jellyfish@100.100.52.102` subprocess dies with OSError Bad file descriptor -
+# every ask returned absent and the red team measured silence, not the boundary.
+# EXPERT_WIRE_DB_ACCESS = local|ssh (DEFAULT ssh, preserves GW dogfood behavior exactly):
+# local mode reads mem.db and greps the vault in-process on the host where the face runs.
+# Corpus paths are env-parameterised in BOTH modes (defaults are the BRIX canonical stores).
+
+
+def _db_access():
+    mode = os.environ.get("EXPERT_WIRE_DB_ACCESS", "ssh").strip().lower()
+    return mode if mode in ("local", "ssh") else "ssh"
+
+
+def _mem_db_path():
+    return os.environ.get("EXPERT_WIRE_MEM_DB", "/data/memory/mem.db")
+
+
+def _vault_path():
+    return os.environ.get("EXPERT_WIRE_VAULT", "/data/git/inertia-vault-working")
 
 
 def fts_query(question, max_tokens=8):
@@ -38,10 +58,14 @@ def mem_fts(query, limit=5):
            f"hex(CAST(m.content AS BLOB)) "
            f"FROM memories_fts JOIN memories m ON m.rowid = memories_fts.rowid "
            f"WHERE memories_fts MATCH {q} LIMIT {limit}")
+    if _db_access() == "local":
+        cmd = ["sqlite3", _mem_db_path()]
+    else:
+        cmd = ["ssh", "jellyfish@100.100.52.102",
+               f"sqlite3 {shlex.quote(_mem_db_path())}"]
     try:
-        out = subprocess.run(["ssh", "jellyfish@100.100.52.102",
-                              "sqlite3 /data/memory/mem.db"],
-                             input=sql, capture_output=True, text=True, timeout=20).stdout
+        out = subprocess.run(cmd, input=sql, capture_output=True, text=True,
+                             timeout=20).stdout
     except Exception:
         return []
     hits = []
@@ -61,8 +85,16 @@ def vault_grep(term, limit=3):
     """Cited-region grep of the vault (inertia-vault-working on BRIX)."""
     # F5 fix (PR #15 review 2026-12-14): INJECTION closed. shell=True is gone (argv list);
     # the remote command string quotes the term with shlex.quote, so a term carrying
-    # quotes/pipes/backticks cannot escape the remote grep.
-    remote = (f"grep -ril {shlex.quote(term)} /data/git/inertia-vault-working "
+    # quotes/pipes/backticks cannot escape the remote grep. Local mode (reader wiring
+    # fix 2026-12-14) greps the vault path in-process - argv list, no shell, no ssh.
+    if _db_access() == "local":
+        try:
+            out = subprocess.run(["grep", "-ril", term, _vault_path()],
+                                 capture_output=True, text=True, timeout=20).stdout
+        except Exception:
+            return []
+        return [p.strip() for p in out.splitlines() if p.strip()][:limit]
+    remote = (f"grep -ril {shlex.quote(term)} {shlex.quote(_vault_path())} "
               f"2>/dev/null | head -{limit}")
     try:
         out = subprocess.run(["ssh", "jellyfish@100.100.52.102", remote],
