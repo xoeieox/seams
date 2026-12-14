@@ -114,8 +114,14 @@ def answer_pointer(home, sha256):
 
 def build_attest_envelope(question_hash_, answer_pointer_, corpus_head_ref,
                           visibility_class=DEFAULT_VISIBILITY, consent_class=None,
-                          answer_state="answered", supersedes=None):
-    """The signed row body. Pointers + attestations only; never raw bytes."""
+                          answer_state="answered", supersedes=None,
+                          cited_visibility_classes=None):
+    """The signed row body. Pointers + attestations only; never raw bytes.
+
+    cited_visibility_classes (adjudication ruling (c)(ii), 2026-12-14): the classes of the
+    corpus rows this row QUOTED (withheld|secret|unclassified, derived by the marker law).
+    Additive disclosure field - present when the answer cited rows - so future default-deny
+    enforcement is auditable from the row itself. Absent for pointer-free rows (no cites)."""
     if visibility_class not in VISIBILITY_CLASSES:
         raise ValueError(f"visibility_class {visibility_class!r} not in {VISIBILITY_CLASSES}")
     if answer_state not in ANSWER_STATES:
@@ -129,6 +135,8 @@ def build_attest_envelope(question_hash_, answer_pointer_, corpus_head_ref,
         "binding": BINDING_UNPROVEN,                # R5: always, until the route lands
         "answer_state": answer_state,
     }
+    if cited_visibility_classes is not None:
+        env["cited_visibility_classes"] = sorted(set(cited_visibility_classes))
     if supersedes:
         env["supersedes"] = supersedes
     return env
@@ -162,6 +170,12 @@ def validate_attest_envelope(env):
     qh = env.get("question_hash")
     if not isinstance(qh, str) or not re.fullmatch(r"[a-f0-9]{64}", qh or ""):
         errs.append("question_hash must be 64 hex chars")
+    cvc = env.get("cited_visibility_classes")
+    if cvc is not None:
+        if not isinstance(cvc, list) or not all(isinstance(c, str) for c in cvc):
+            errs.append("cited_visibility_classes must be a list of strings")
+        elif cvc and not set(cvc) <= {"withheld", "secret", "unclassified"}:
+            errs.append("cited_visibility_classes values outside withheld|secret|unclassified")
     return errs
 
 

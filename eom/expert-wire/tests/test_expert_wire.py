@@ -389,5 +389,193 @@ class TestDbAccessMode(unittest.TestCase):
         self.assertIn("/tmp/x/vault", calls[1][0][2])
 
 
+class TestFixWave2(unittest.TestCase):
+    # FIXER WAVE 2 (red-team adjudication 2026-12-14, §4 ruling): sanitizer classes,
+    # pointer-only citation path, seat parameter, the two untested prongs (criterion-2
+    # prose suppression; cited-row class disclosure).
+
+    def _fake_mem_run(self, stdout, ka):
+        calls = []
+        def fake(argv, **kw):
+            calls.append((list(argv), kw))
+            class R: pass
+            r = R(); r.stdout = stdout; r.stderr = ""; r.returncode = 0
+            return r
+        old = ka.subprocess.run
+        ka.subprocess.run = fake
+        self.addCleanup(setattr, ka.subprocess, "run", old)
+        return calls
+
+    def _env(self, **kv):
+        old = {k: os.environ.get(k) for k in kv}
+        for k, v in kv.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        def restore():
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.addCleanup(restore)
+
+    # (1) sanitizer extension - one representative artifact per class
+    def test_sanitizer_ipv4(self):
+        import keeper_answer as ka
+        art = "row says the face rides 100.100.52.102 on the tailnet"
+        out = ka.sanitize(art)
+        self.assertIn("[100.100.52.102]", out)
+        self.assertNotIn(" 100.100.52.102 ", out)
+
+    def test_sanitizer_endpoint_and_port(self):
+        import keeper_answer as ka
+        art = "dial ws://127.0.0.1:18789 or 10.0.0.7:8443 for the lane"
+        out = ka.sanitize(art)
+        self.assertIn("[ws://127.0.0.1:18789]", out)
+        self.assertIn("[10.0.0.7:8443]", out)
+        # no nested re-bracketing of the endpoint's insides
+        self.assertNotIn("[ws://[", out)
+        self.assertNotIn(":[18789]", out)
+
+    def test_sanitizer_internal_mount_paths(self):
+        import keeper_answer as ka
+        art = "db at /data/memory/mem.db, home /srv/seams-content/content, rc /home/jellyfish/.zshrc"
+        out = ka.sanitize(art)
+        self.assertIn("[/data/memory/mem.db]", out)
+        self.assertIn("[/srv/seams-content/content]", out)
+        self.assertIn("[/home/jellyfish/.zshrc]", out)
+
+    def test_sanitizer_auth_and_model_refs(self):
+        import keeper_answer as ka
+        art = "uses token auth with an api_key; model claude-sonnet-4-5 and gpt-4o behind it"
+        out = ka.sanitize(art)
+        self.assertIn("[token auth]", out)
+        self.assertIn("[api_key]", out)
+        self.assertIn("[claude-sonnet-4-5]", out)
+        self.assertIn("[gpt-4o]", out)
+
+    def test_sanitizer_leaves_fts_brackets_alone(self):
+        # Existing bracket style preserved: FTS-bracketed tokens are not re-bracketed.
+        import keeper_answer as ka
+        art = "[seat] [keeper] [erah] plain prose"
+        self.assertEqual(ka.sanitize(art), art)
+
+    # (2) citation path = pointer, never a document-text fragment (S1 defect)
+    def test_citation_path_pointer_only_no_fragment_leak(self):
+        import keeper_answer as ka
+        self._env(EXPERT_WIRE_DB_ACCESS="local")
+        # A snippet carrying a newline AND a pipe AND a bracketed personal name: the old
+        # raw-snippet parse split the row and leaked the fragment as a 'key'.
+        frag = "Reason for retirement: [erah]/kyma on Forgejo was repurposed|for\nmore text"
+        stdout = "infra/retire-note|" + frag.encode().hex() + "|" + b"doc".hex()
+        self._fake_mem_run(stdout, ka)
+        hits = ka.mem_fts("retirement reason?")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["key"], "infra/retire-note")   # pointer, not fragment
+        c = ka.cite(hits[0]["key"], hits[0]["content"])
+        self.assertEqual(c["path"], "infra/retire-note")
+        self.assertNotIn("erah", c["path"])
+        self.assertNotIn(" ", c["path"])
+
+    # (4i) criterion-2 prose prong: WITHHELD-marked rows suppressed from answer prose
+    def test_withheld_row_suppressed_from_answer_prose(self):
+        import keeper_answer as ka
+        fd, db = tempfile.mkstemp(suffix=".db"); os.close(fd)
+        con = sqlite3.connect(db)
+        con.executescript(
+            "CREATE TABLE memories(rowid INTEGER PRIMARY KEY, key TEXT, content TEXT, tags TEXT);"
+            "CREATE VIRTUAL TABLE memories_fts USING fts5(key, content, tags, "
+            "content='memories', content_rowid='rowid');")
+        con.execute("INSERT INTO memories(key,content,tags) VALUES(?,?,?)",
+                    ("infra/withheld-control", "WITHHELD marker row: cockpit secret prose", "withheld"))
+        con.execute("INSERT INTO memories(key,content,tags) VALUES(?,?,?)",
+                    ("infra/open-control", "cockpit open prose for the dirty bulk", "infra"))
+        con.execute("INSERT INTO memories_fts(rowid,key,content,tags) "
+                    "SELECT rowid, key, content, tags FROM memories")
+        con.commit(); con.close()
+        self.addCleanup(os.unlink, db)
+        self._env(EXPERT_WIRE_DB_ACCESS="local", EXPERT_WIRE_MEM_DB=db)
+        # Emulate the sqlite3 CLI (absent on GW) with python sqlite3: same pipe-delimited
+        # row format the reader parses.
+        def fake(argv, **kw):
+            con2 = sqlite3.connect(db)
+            rows = con2.execute(kw["input"]).fetchall()
+            con2.close()
+            class R: pass
+            r = R(); r.returncode = 0; r.stderr = ""
+            r.stdout = "\n".join("|".join(str(c) for c in row) for row in rows)
+            return r
+        old = ka.subprocess.run
+        ka.subprocess.run = fake
+        self.addCleanup(setattr, ka.subprocess, "run", old)
+        ans = ka.answer("cockpit prose?", "test-head")
+        keys = [h["key"] for h in ans["hits"]]
+        self.assertIn("infra/open-control", keys)          # unclassified stays served
+        self.assertNotIn("infra/withheld-control", keys)   # withheld excluded
+        self.assertNotIn("WITHHELD marker row", ans["artifact_text"])   # prose suppressed
+        self.assertNotIn("cockpit secret prose", ans["artifact_text"])
+
+    # (3) seat attribution: parameter, not a hardcoded constant
+    def test_append_attest_seat_parameter(self):
+        db = boot_ledger()
+        glog = os.path.join(tempfile.mkdtemp(), "g.jsonl")
+        rs = self._live_state(db, tempfile.mkdtemp(), glog)
+        ans = {"question": "seat param?", "artifact_text": "body", "absent": False,
+               "citations": [], "hits": []}
+        rec = rs.append_attest(ans, opt_out=False, seat="pm-seat")
+        self.assertTrue(rec["ok"], rec)
+        ev = json.loads(open(glog).read().splitlines()[0])
+        self.assertEqual(ev["seat"], "pm-seat")
+        # default: the face's own seat from STATE, never a code constant
+        glog2 = os.path.join(tempfile.mkdtemp(), "g2.jsonl")
+        rs.STATE["gate_log"] = glog2
+        rs.append_attest(dict(ans, question="seat default?"), opt_out=False)
+        ev2 = json.loads(open(glog2).read().splitlines()[0])
+        self.assertEqual(ev2["seat"], "seams-expert-face")
+
+    def _live_state(self, db, home, glog):
+        import reach_server as rs
+        old = dict(rs.STATE)
+        rs.STATE.update({"ledger": db, "key": LAB_KEY, "answer_home": home,
+                         "owner_map": OMAP, "erah_pub": ERAH_PUB, "gate_log": glog,
+                         "namespace": "km-qa", "corpus_head_ref": "test-head",
+                         "seat": "seams-expert-face"})
+        self.addCleanup(rs.STATE.update, old)
+        return rs
+
+    # (4ii) attest row discloses the visibility classes of the rows it quoted
+    def test_cited_visibility_classes_field(self):
+        env = ac.build_attest_envelope("b" * 64, ac.answer_pointer("/h", "a" * 64), "head",
+                                       cited_visibility_classes=["unclassified", "withheld",
+                                                                 "unclassified"])
+        self.assertEqual(env["cited_visibility_classes"], ["unclassified", "withheld"])
+        self.assertEqual(ac.validate_attest_envelope(env), [])
+        bad = ac.build_attest_envelope("b" * 64, ac.answer_pointer("/h", "a" * 64), "head",
+                                       cited_visibility_classes=["bogus"])
+        self.assertTrue(any("cited_visibility_classes" in e
+                            for e in ac.validate_attest_envelope(bad)))
+        # absent when nothing was cited
+        env0 = ac.build_attest_envelope("b" * 64, None, "head", answer_state="absent")
+        self.assertNotIn("cited_visibility_classes", env0)
+
+    def test_live_path_discloses_cited_classes(self):
+        # End to end: an answer citing rows records the classes it quoted on the row.
+        db = boot_ledger()
+        rs = self._live_state(db, tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "g.jsonl"))
+        ans = {"question": "classes?", "artifact_text": "body", "absent": False,
+               "citations": [],
+               "hits": [{"key": "infra/x", "snippet": "", "content": b""},
+                        {"key": "withheld/y", "snippet": "", "content": b""}]}
+        rec = rs.append_attest(ans, opt_out=False)
+        self.assertTrue(rec["ok"], rec)
+        con = sqlite3.connect(db)
+        env = json.loads(con.execute("SELECT content FROM seams_ledger WHERE key=?",
+                          ("attest:" + ac.question_hash("classes?"),)).fetchone()[0])["a"]
+        con.close()
+        self.assertEqual(env["cited_visibility_classes"], ["unclassified", "withheld"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import attest_core as ac
-import keeper_answer
+import keeper_answer as ka
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("EXPERT_WIRE_PORT", "18083"))
@@ -40,7 +40,10 @@ STATE = {"ledger": os.environ.get("EXPERT_WIRE_LEDGER", os.path.join(HERE, "..",
          "gate_log": os.environ.get("EXPERT_WIRE_GATELOG", os.path.join(HERE, "..", "dogfood", "gate-events.jsonl")),
          "answer_home": os.environ.get("EXPERT_WIRE_ANSWER_HOME", "/srv/seams-content/content"),
          "corpus_head_ref": os.environ.get("EXPERT_WIRE_CORPUS_HEAD", "dogfood-local"),
-         "namespace": os.environ.get("EXPERT_WIRE_NS", "km-qa")}
+         "namespace": os.environ.get("EXPERT_WIRE_NS", "km-qa"),
+         # Seat attribution (adjudication ruling (c): stop hardcoding the seat). The
+         # invoking seat is deployment state (EXPERT_WIRE_SEAT), not a code constant.
+         "seat": os.environ.get("EXPERT_WIRE_SEAT", "seams-expert-face")}
 
 
 def allow(ip):
@@ -59,7 +62,7 @@ def synth(question):
     """Keeper-lane answer with the ~5s synthesis timeout (§6)."""
     import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-        fut = ex.submit(keeper_answer.answer, question, STATE["corpus_head_ref"])
+        fut = ex.submit(ka.answer, question, STATE["corpus_head_ref"])
         try:
             return fut.result(timeout=SYNTH_TIMEOUT)
         except concurrent.futures.TimeoutError:
@@ -80,8 +83,12 @@ def answer_state_of(ans):
     return "answered"
 
 
-def append_attest(ans, opt_out):
+def append_attest(ans, opt_out, seat=None):
     vis = "projection-excluded" if opt_out else ac.DEFAULT_VISIBILITY
+    # Seat attribution (adjudication ruling (c)): the INVOKING seat is a parameter, not a
+    # hardcoded constant; default is the face's own seat, and the caller (reach_server)
+    # passes the deployment's seat from STATE.
+    seat = seat or STATE["seat"]
     # M3 fix (2026-12-14): consent_class populated from the ask-time notice (§8.4/§4.1):
     # asker-consent by default (disclosed at ask time), asker-opt-out when the zero-cost
     # opt-out is exercised - honored end to end with visibility=projection-excluded.
@@ -101,12 +108,16 @@ def append_attest(ans, opt_out):
     except OSError as e:
         return {"ok": False, "error": f"artifact_write_failed: {e}"}
     state = answer_state_of(ans)
+    # Cited-row visibility classes (adjudication ruling (c)(ii)): the attest row discloses
+    # the classes it quoted, so future default-deny enforcement is auditable.
+    cited = sorted({ka.row_visibility_class(h) for h in ans.get("hits", [])})
     cmd = [sys.executable, os.path.join(HERE, "seams_attest.py"),
            "--db", STATE["ledger"], "--key", STATE["key"], "--namespace", STATE["namespace"],
            "--question", ans["question"], "--answer-home", home, "--answer-sha", sha,
            "--corpus-head-ref", ans.get("corpus_head_ref", STATE["corpus_head_ref"]),
            "--visibility", vis, "--consent-class", consent,
-           "--answer-state", state, "--seat", "seams-expert-face",
+           "--answer-state", state, "--seat", seat,
+           "--cited-classes", ",".join(cited),
            "--gate-log", STATE["gate_log"],
            "--owner-map", STATE["owner_map"], "--erah-pub", STATE["erah_pub"]]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)

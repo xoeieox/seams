@@ -62,6 +62,10 @@ def main():
                     help="alias for --answer-state withheld (consent-withheld only)")
     ap.add_argument("--seat", default=None,
                     help="invoking seat recorded in gate-events (housekeeping: never hardcoded)")
+    ap.add_argument("--cited-classes", default=None,
+                    help="comma-separated visibility classes of the cited corpus rows "
+                         "(withheld,secret,unclassified) - disclosure field for future "
+                         "default-deny audit (adjudication 2026-12-14)")
     ap.add_argument("--lease", default=None, help="seams-lend/0 lease JSON")
     ap.add_argument("--owner-map", required=True, help="JSON namespace->owner")
     ap.add_argument("--erah-pub", required=True, help="pinned Erah ed25519 public key, base64 raw32")
@@ -116,7 +120,10 @@ def main():
     env = ac.build_attest_envelope(qh, ap_ptr, args.corpus_head_ref,
                                    visibility_class=args.visibility,
                                    consent_class=args.consent_class,
-                                   answer_state=state)
+                                   answer_state=state,
+                                   cited_visibility_classes=(
+                                       [c.strip() for c in args.cited_classes.split(",") if c.strip()]
+                                       if args.cited_classes else None))
     errs = ac.validate_attest_envelope(env)
     if errs:
         fail(7, "attest envelope invalid", {"errors": errs})
