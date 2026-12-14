@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("EXPERT_WIRE_PORT", "18083"))
 BODY_CAP = 4096                      # ~4KB body cap (§6)
 SYNTH_TIMEOUT = 5.0                  # ~5s synthesis timeout (§6)
+ATTEST_WAIT = 25.0                   # append_attest subprocess bound (§6 abuse posture)
 QUEUE_BOUND = 32                     # bounded queue; 503-on-full (§6)
 TOKEN_BUCKET = 10                    # per-IP tokens
 TOKEN_REFILL = 1.0                   # tokens/sec
@@ -155,14 +156,23 @@ class H(BaseHTTPRequestHandler):
             return self._send(400, {"error": "bad_json"})
         if not q:
             return self._send(400, {"error": "empty_question"})
+        # F4 fix (PR #15 review 2026-12-14): LOST REPLY closed. The handler now holds the
+        # connection until the signed reply is ready: the bounded queue stays as admission
+        # control (503-on-full), but each ask carries a per-request result slot that the
+        # worker fills; one 200 delivers reply + attest on the same connection. synth is
+        # bounded at ~5s and append at 20s, so the hold is bounded by SYNTH_TIMEOUT+ATTEST_WAIT.
+        slot = queue.Queue(maxsize=1)
         try:
-            _q.put_nowait((q, opt_out, ip))
+            _q.put_nowait((q, opt_out, slot))
         except queue.Full:
             return self._send(503, {"error": "queue_full"})
-        threading.Thread(target=self._work, args=(q, opt_out), daemon=True).start()
-        self._send(202, {"accepted": True})
+        try:
+            payload = slot.get(timeout=SYNTH_TIMEOUT + ATTEST_WAIT)
+        except queue.Empty:
+            return self._send(504, {"error": "reply_timeout"})
+        self._send(200, payload)
 
-    def _work(self, q, opt_out):
+    def _work(self, q, opt_out, slot):
         ans = synth(q)
         rec = append_attest(ans, opt_out)
         # signed reply over the request|reply envelope (expert key signs the reply)
@@ -176,8 +186,8 @@ class H(BaseHTTPRequestHandler):
         if priv:
             reply["node_key"] = "key:ed25519:" + ac.pub_b64_of(priv)
             reply["sig"] = ac.sign_body(priv, reply)
-        self._send(200, {"reply": reply, "attest": {"ok": rec.get("ok"), "version": rec.get("version"),
-                                                    "question_hash": rec.get("question_hash")}})
+        slot.put({"reply": reply, "attest": {"ok": rec.get("ok"), "version": rec.get("version"),
+                                             "question_hash": rec.get("question_hash")}})
 
 
 def main():

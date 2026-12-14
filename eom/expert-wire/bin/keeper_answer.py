@@ -9,7 +9,7 @@ Absence is a first-class answer: "the corpus does not hold this" (§3), returned
 The answer ARTIFACT is written by the caller to the cited-region home under keeper custody on
 BRIX (§4.2); this module returns the artifact text + citations, never the home itself.
 """
-import hashlib, json, re, subprocess, sys
+import hashlib, json, re, shlex, subprocess, sys
 
 
 def fts_query(question, max_tokens=8):
@@ -29,7 +29,11 @@ def mem_fts(query, limit=5):
     keeps it newline-free for line parsing; the citation hashes the document, not the
     snippet. If content is ever unavailable, the caller falls back to snippet-hash with
     hash_of='snippet' flagged."""
-    q = fts_query(query) if " OR " not in query else query
+    # F5 fix (PR #15 review 2026-12-14): INJECTION closed. The raw-interpolation branch
+    # (query passed through when it contained ' OR ') is gone: every query is tokenised by
+    # fts_query - alphanumeric tokens only, OR-joined inside a single-quoted FTS expression,
+    # stop-words dropped - so untrusted POST /api/ask text can never splice the MATCH clause.
+    q = fts_query(query)
     sql = (f"SELECT m.key, snippet(memories_fts, 1, '[', ']', '…', 12), "
            f"hex(CAST(m.content AS BLOB)) "
            f"FROM memories_fts JOIN memories m ON m.rowid = memories_fts.rowid "
@@ -55,10 +59,14 @@ def mem_fts(query, limit=5):
 
 def vault_grep(term, limit=3):
     """Cited-region grep of the vault (inertia-vault-working on BRIX)."""
-    cmd = (f"ssh jellyfish@100.100.52.102 \"grep -ril '{term}' /data/git/inertia-vault-working "
-           f"2>/dev/null | head -{limit}\"")
+    # F5 fix (PR #15 review 2026-12-14): INJECTION closed. shell=True is gone (argv list);
+    # the remote command string quotes the term with shlex.quote, so a term carrying
+    # quotes/pipes/backticks cannot escape the remote grep.
+    remote = (f"grep -ril {shlex.quote(term)} /data/git/inertia-vault-working "
+              f"2>/dev/null | head -{limit}")
     try:
-        out = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=20).stdout
+        out = subprocess.run(["ssh", "jellyfish@100.100.52.102", remote],
+                             capture_output=True, text=True, timeout=20).stdout
     except Exception:
         return []
     return [p.strip() for p in out.splitlines() if p.strip()]

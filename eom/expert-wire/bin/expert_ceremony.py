@@ -45,7 +45,11 @@ ATTEST_ROW_SCHEMA = {
         "visibility_class": {"type": "string", "enum": ["public", "less-public", "projection-excluded"]},
         "consent_class": {"type": ["string", "null"]},
         "binding": {"type": "string", "const": "binding-unproven"},
-        "answer_state": {"type": "string", "enum": ["answered", "withheld"]},
+        # F6 fix (PR #15 review 2026-12-14): SCHEMA DRIFT closed - the enum now carries all
+        # four states the write path/validator emit (answered, withheld, absent, timeout),
+        # so emitted rows are never __malformed.
+        "answer_state": {"type": "string",
+                         "enum": ["answered", "withheld", "absent", "timeout"]},
         "supersedes": {"type": "object"},
     },
 }
@@ -89,9 +93,11 @@ def main():
     fp = __import__("hashlib").sha256(base64.b64decode(pub_b64)).hexdigest()
 
     os.makedirs(os.path.dirname(os.path.abspath(args.key_out)), exist_ok=True)
-    with open(args.key_out, "w") as f:
+    # F7 fix (PR #15 review 2026-12-14): the private key is created restrictive at write
+    # time (os.open 0600) - no window where the PEM sits world-readable before chmod.
+    fd = os.open(args.key_out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         f.write(pem)
-    os.chmod(args.key_out, 0o600)
 
     if args.dry_run:
         print(json.dumps({"ok": True, "dry_run": True, "node_key": node_key, "fingerprint": fp}))
