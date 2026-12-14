@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""reach_server - component B (SPEC-wire §6/§12-B): request|reply reach, minimal v0 handler.
+
+Ingress rides the G3-proven request|reply gate kinds over the request-not-write envelope:
+the asker never writes into the corpus; the expert's only state change is appending its OWN
+attest row (§6). Fresh loopback port 18083 (§11.2; never reuse seams-origin-18080), bound
+127.0.0.1, fronted through the existing Caddy/cloudflared-seams stack at deploy (G hooks).
+
+Abuse posture (§6, ops Q4): per-IP token bucket, ~4KB body cap (a question is text),
+~5s synthesis timeout, bounded queue with 503-on-full. A dropped ask produces no row
+(no-scrape-seeding holds). Throttling applies to REQUESTS, never to rows.
+
+Ask-time notice (§8.5): every ask appends an attest row; visibility defaults less-public;
+zero-cost opt-out (projection-excluded: the row still appends locally, renders nothing
+publicly). Disclosed at ask time via GET /api/ask-notice.
+"""
+import json, os, queue, subprocess, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import attest_core as ac
+import keeper_answer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PORT = int(os.environ.get("EXPERT_WIRE_PORT", "18083"))
+BODY_CAP = 4096                      # ~4KB body cap (§6)
+SYNTH_TIMEOUT = 5.0                  # ~5s synthesis timeout (§6)
+QUEUE_BOUND = 32                     # bounded queue; 503-on-full (§6)
+TOKEN_BUCKET = 10                    # per-IP tokens
+TOKEN_REFILL = 1.0                   # tokens/sec
+
+_q = queue.Queue(maxsize=QUEUE_BOUND)
+_buckets = {}
+_bucket_lock = threading.Lock()
+STATE = {"ledger": os.environ.get("EXPERT_WIRE_LEDGER", os.path.join(HERE, "..", "dogfood", "ledger.db")),
+         "key": os.environ.get("EXPERT_WIRE_KEY", os.path.expanduser("~/seams-expert/keys/expert-ed25519.pem")),
+         "owner_map": os.environ.get("EXPERT_WIRE_OWNERS", os.path.join(HERE, "..", "config", "owner-map.json")),
+         "erah_pub": os.environ.get("EXPERT_WIRE_ERAH_PUB", os.path.expanduser("~/seams-expert/keys/erah.pub.b64")),
+         "gate_log": os.environ.get("EXPERT_WIRE_GATELOG", os.path.join(HERE, "..", "dogfood", "gate-events.jsonl")),
+         "answer_home": os.environ.get("EXPERT_WIRE_ANSWER_HOME", "/srv/seams-content/content"),
+         "corpus_head_ref": os.environ.get("EXPERT_WIRE_CORPUS_HEAD", "dogfood-local"),
+         "namespace": os.environ.get("EXPERT_WIRE_NS", "km-qa")}
+
+
+def allow(ip):
+    with _bucket_lock:
+        now = time.time()
+        toks, ts = _buckets.get(ip, (TOKEN_BUCKET, now))
+        toks = min(TOKEN_BUCKET, toks + (now - ts) * TOKEN_REFILL)
+        if toks < 1:
+            _buckets[ip] = (toks, now)
+            return False
+        _buckets[ip] = (toks - 1, now)
+        return True
+
+
+def synth(question):
+    """Keeper-lane answer with the ~5s synthesis timeout (§6)."""
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+        fut = ex.submit(keeper_answer.answer, question, STATE["corpus_head_ref"])
+        try:
+            return fut.result(timeout=SYNTH_TIMEOUT)
+        except concurrent.futures.TimeoutError:
+            return {"question": question, "hits": [], "citations": [],
+                    "artifact_text": "synthesis timeout - the corpus does not hold this within 5s",
+                    "absent": True, "timeout": True}
+
+
+def append_attest(ans, opt_out):
+    vis = "projection-excluded" if opt_out else ac.DEFAULT_VISIBILITY
+    import hashlib
+    sha = hashlib.sha256(ans["artifact_text"].encode()).hexdigest()
+    home = STATE["answer_home"]
+    cmd = [sys.executable, os.path.join(HERE, "seams_attest.py"),
+           "--db", STATE["ledger"], "--key", STATE["key"], "--namespace", STATE["namespace"],
+           "--question", ans["question"], "--answer-home", home, "--answer-sha", sha,
+           "--corpus-head-ref", ans.get("corpus_head_ref", STATE["corpus_head_ref"]),
+           "--visibility", vis, "--gate-log", STATE["gate_log"],
+           "--owner-map", STATE["owner_map"], "--erah-pub", STATE["erah_pub"]]
+    if ans.get("absent"):
+        cmd.append("--withheld")
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:
+        return {"ok": False, "error": r.stderr.strip()[:200]}
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path == "/api/ask-notice":
+            self._send(200, {"notice": "every ask appends an attest row; visibility defaults "
+                           "less-public; zero-cost opt-out (projection-excluded: the row still "
+                           "appends locally, renders nothing publicly).",
+                           "about": "keeper is an estate seat (corpus-trust/attestation lane), "
+                           "not a person; answers are attested evidence, not opinions. "
+                           "spoken by keeper / vouched by owner-key."})
+        else:
+            self._send(404, {"error": "not_found"})
+
+    def do_POST(self):
+        if self.path != "/api/ask":
+            return self._send(404, {"error": "not_found"})
+        n = int(self.headers.get("content-length", 0))
+        if n > BODY_CAP:
+            return self._send(413, {"error": "body_cap", "cap": BODY_CAP})
+        ip = self.client_address[0]
+        if not allow(ip):
+            return self._send(429, {"error": "throttled"})
+        try:
+            body = json.loads(self.rfile.read(n).decode())
+            q = body.get("question", "")
+            opt_out = bool(body.get("opt_out"))
+        except Exception:
+            return self._send(400, {"error": "bad_json"})
+        if not q:
+            return self._send(400, {"error": "empty_question"})
+        try:
+            _q.put_nowait((q, opt_out, ip))
+        except queue.Full:
+            return self._send(503, {"error": "queue_full"})
+        threading.Thread(target=self._work, args=(q, opt_out), daemon=True).start()
+        self._send(202, {"accepted": True})
+
+    def _work(self, q, opt_out):
+        ans = synth(q)
+        rec = append_attest(ans, opt_out)
+        # signed reply over the request|reply envelope (expert key signs the reply)
+        try:
+            priv = ac.load_priv(STATE["key"])
+        except Exception:
+            priv = None
+        reply = {"op": "reply", "question_hash": ac.question_hash(q),
+                 "answer_state": ans.get("answer_state", "withheld" if ans.get("absent") else "answered"),
+                 "citations": ans.get("citations", []), "ts": ac.now_utc()}
+        if priv:
+            reply["node_key"] = "key:ed25519:" + ac.pub_b64_of(priv)
+            reply["sig"] = ac.sign_body(priv, reply)
+        self._send(200, {"reply": reply, "attest": {"ok": rec.get("ok"), "version": rec.get("version"),
+                                                    "question_hash": rec.get("question_hash")}})
+
+
+def main():
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    print(json.dumps({"listening": f"127.0.0.1:{PORT}", "state": STATE}))
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

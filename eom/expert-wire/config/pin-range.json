@@ -1,0 +1,5 @@
+{
+  "pin_range": "public-projection",
+  "ruled": "Erah 2026-12-14 13:45 PST, decision/seams-expert-wire-rulings-2-2026-12-14",
+  "note": "Named config value per SPEC-wire §7: the pin ranges over the public projection only. The feed labels which range it publishes; no quiet bend of R2."
+}
