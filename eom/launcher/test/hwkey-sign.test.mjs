@@ -104,7 +104,7 @@ const baseOpts = (s) => ({ python: s.python, zephyrDir: s.dir, keysDir: s.keysDi
 test('the setup verb set gained exactly the sign verb; sign validates through the same edge', () => {
   assert.ok(HWKEY_ACTIONS.includes('sign'));
   assert.deepEqual(HWKEY_ACTIONS.filter((a) => a === 'sign').length, 1);
-  assert.ok(!validateHwkey('nuke', {}, {}).refusal === false || true); // closed-set rail lives in the family battery
+  assert.equal(validateHwkey('nuke', {}, {}).refusal.name, 'unknown_action', 'nuke is outside the closed verb set - the rail must refuse it'); // closed-set rail lives in the family battery
   assert.equal(validateHwkey('sign', goodBundle(), {}).refusal, undefined);
 });
 
