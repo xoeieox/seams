@@ -19,7 +19,7 @@ import hashlib
 import json
 import sys
 
-WIRE_VERSION = "seams-wire/0.3-draft"
+WIRE_VERSION = "seams-wire/0.4-draft"
 CAPABILITIES = ("view", "context", "fork", "remix", "redistribution", "training")
 ASPECTS = ("whole", "character", "plot", "item", "scene", "setting",
            "mythology", "metaphysics", "magic",

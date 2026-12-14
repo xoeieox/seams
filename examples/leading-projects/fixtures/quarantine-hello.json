@@ -1,8 +1,8 @@
 {
   "ok": true,
   "node": "node-one",
-  "wire": "seams-wire/0.3-draft",
-  "format": "seams-attribution-log/0-eom.2",
+  "wire": "seams-wire/0.4-draft,
+  "format": "seams-attribution-log/0-eom.3,
   "gate": {
     "kinds": [
       "node-key",

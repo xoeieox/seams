@@ -1,5 +1,5 @@
 {
-  "note": "v2-era payloads (0-eom.2): versions carry kind/stats/restored_v; the export carries ingest deposits, one signature-checked, one typed claim. Fixture data.",
+  "note": "v2-era payloads (0-eom.3): versions carry kind/stats/restored_v; the export carries ingest deposits, one signature-checked, one typed claim. Fixture data.",
   "versions": [
     { "v": 1, "ts": "2026-10-28T10:00:00.000Z", "name": "Erah", "kind": "seed", "stats": { "added_words": 100, "removed_words": 0 } },
     { "v": 2, "ts": "2026-10-28T10:30:00.000Z", "name": "Sam", "kind": "edit", "stats": { "added_words": 20, "removed_words": 5 } },

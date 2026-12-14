@@ -20,7 +20,7 @@ const DATA_ROOT = process.env.SEAMS_DATA_DIR || path.join(process.env.HOME || os
 const KEYS_DIR = process.env.SEAMS_TEST_KEYS || path.join(DATA_ROOT, 'test-keys');
 const FIX_DIR = path.join(here, 'fixtures');
 const BOOT = path.join(DATA_ROOT, 'fixture-boot', new Date().toISOString().replace(/[:.]/g, '-'));
-const WIRE = 'seams-wire/0.3-draft', FORMAT = 'seams-attribution-log/0-eom.2';
+const WIRE = 'seams-wire/0.4-draft', FORMAT = 'seams-attribution-log/0-eom.3';
 
 function freePort(start) {
   for (let p = start; p < start + 12; p++) {

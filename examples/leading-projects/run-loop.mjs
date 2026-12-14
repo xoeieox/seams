@@ -26,7 +26,7 @@ const { render: _r } = { render: render }; // (keeps import list honest)
 
 const DATA_ROOT = process.env.SEAMS_DATA_DIR || path.join(process.env.HOME || os.homedir(), 'seams-data');
 const KEYS_DIR = process.env.SEAMS_TEST_KEYS || path.join(DATA_ROOT, 'test-keys');
-const WIRE = 'seams-wire/0.3-draft', FORMAT = 'seams-attribution-log/0-eom.2';
+const WIRE = 'seams-wire/0.4-draft', FORMAT = 'seams-attribution-log/0-eom.3';
 const FORBIDDEN_PORTS = [8080, 8081, 30000, 4173];
 
 let fails = 0;

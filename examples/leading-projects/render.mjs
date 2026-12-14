@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 
-const EXPECTED_FORMAT = 'seams-attribution-log/0-eom.2';
+const EXPECTED_FORMAT = 'seams-attribution-log/0-eom.3';
 const PUB_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
 // ---------------------------------------------------------------- verification (own crypto, no gateway trust)

@@ -102,7 +102,7 @@ test('GATE: fail-closed on fetch error - paused state keeps the cached view, nev
 
 test('cacheWorth persists only real entry shapes; the cache is a view of the export, never a story', () => {
   const F = contract();
-  const x = { entries: [E('name:Erah', 1, '2026-10-28T20:00:00.000Z')], format: 'seams-attribution-log/0-eom.2' };
+  const x = { entries: [E('name:Erah', 1, '2026-10-28T20:00:00.000Z')], format: 'seams-attribution-log/0-eom.3' };
   const c = F.cacheWorth(x);
   assert.equal(c.entries.length, 1, 'real entries only');
   assert.equal(c.entries[0].creator_ref, 'name:Erah', 'raw shapes cached, display re-derived at render');

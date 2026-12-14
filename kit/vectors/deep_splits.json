@@ -1,5 +1,5 @@
 {
- "wire": "seams-wire/0.3-draft",
+ "wire": "seams-wire/0.4-draft",
  "about": "DRAFT deeper splits (U5), opt-in with algorithm=recursive-passthrough-draft. Generalizes the shipped rule (a work's standing term splits the leg paid to that work's contributor) to every level and to several parents. Not the ratified DoD algorithm, which Seams hasn't seen.",
  "fixture": {
   "works": {

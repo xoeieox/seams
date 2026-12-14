@@ -1,5 +1,5 @@
 {
-  "wire": "seams-wire/0.3-draft",
+  "wire": "seams-wire/0.4-draft",
   "kind": "render",
   "about": "SEAMS weaver-example conformance vectors (leading-projects board). These pin the HONEST WEAVER, not the wire target: they are render-level assertions over the offline fixture corpora in examples/leading-projects/fixtures/ plus three live-gate assertions run by examples/leading-projects/run-loop.mjs. The kit's in-process stub/helper targets cannot execute them (they speak the message-bus wire, not node-one HTTP + a renderer) - the kit selftest defers this suite to its declared runner. Kit law still applies: where this file and the README disagree, the vectors win; a pass means no counter-example found, never a proof; newly shipped vectors ratify on receipt (Erah's packet gets the MANIFEST diff).",
   "runner": "examples/leading-projects/test/weaver.test.mjs",
