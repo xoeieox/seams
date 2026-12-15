@@ -211,9 +211,16 @@ def test_scrub_hard_secrets_zero_everywhere():
 
 
 def test_scrub_internal_names_zero_outside_archive():
+    # poster/ import exemption (2026-12-07, decision/erah-poster-import-go-20261207):
+    # the BRIX deposit path under poster/ is a functional constant (its deposit module,
+    # config, and own tests). Exempt poster/** from the deposit-path soft class ONLY
+    # (the class assembled as _P_PATH_A); every other soft class and all hard classes
+    # stay zero everywhere including poster/.
     for rel in sorted(_tree_files() - DOCS_ARCHIVE_EXEMPT):
         text = (REPO / rel).read_text(errors="replace")
         for pattern in SCRUB_SOFT_PATTERNS:
+            if rel.startswith("poster/") and pattern == _P_PATH_A:
+                continue
             assert not re.search(pattern, text), f"{rel} matches {pattern}"
 
 

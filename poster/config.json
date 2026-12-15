@@ -1,0 +1,20 @@
+{
+  "targets": ["reddit", "fediverse", "nostr"],
+  "reddit": { "default_subreddit": null },
+  "fediverse": {
+    "instance_url": "https://REPLACE_ME.example",
+    "max_toot_chars": 500,
+    "visibility": "public"
+  },
+  "nostr": {
+    "relays": ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.snort.social"]
+  },
+  "brix": { "deposit_dir": "/room/seams" },
+  "live_enabled": false,
+  "signer_pubkey_fingerprints": ["0d40a055beabfbbcdb427a2c82cb34a2"],
+  "hardware_signer_pubkey_hex": "b642d75153c18f51131c7142801eb4702e1ec977e9ce3ab40b29986c62f84d12",
+  "hardware_signer_serial": "28604731",
+  "banned_words": [],
+  "banned_words_file": null,
+  "tool_version": "0.1.0"
+}
