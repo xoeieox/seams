@@ -225,6 +225,23 @@ class TestAnswerStates(unittest.TestCase):
         self.assertEqual(rs.answer_state_of({"timeout": True, "absent": True}), "timeout")
         self.assertEqual(rs.answer_state_of({"absent": False}), "answered")
 
+    def test_queue_consumer_exists_and_fills_slot(self):
+        # PR #15 round-2 fix: _q must have a consumer that drains it and fills the
+        # per-request slot (previously nothing consumed _q -> 504s and queue-full 503s).
+        import queue as _q, threading, reach_server as rs
+        old_synth, old_att = rs.synth, rs.append_attest
+        self.addCleanup(setattr, rs, "synth", old_synth)
+        self.addCleanup(setattr, rs, "append_attest", old_att)
+        rs.synth = lambda q: {"question": q, "artifact_text": "t", "hits": [], "citations": []}
+        rs.append_attest = lambda ans, opt_out, seat=None: {"ok": True, "version": 1,
+                                                            "question_hash": "h"}
+        slot = _q.Queue(maxsize=1)
+        rs._q.put(("probe", False, slot))
+        threading.Thread(target=rs.consume_queue, daemon=True).start()
+        payload = slot.get(timeout=5)
+        self.assertIn("reply", payload)
+        self.assertTrue(payload["attest"]["ok"])
+
     def test_validator_state_pointer_law(self):
         env = ac.build_attest_envelope("b" * 64, None, "head", answer_state="absent")
         self.assertEqual(ac.validate_attest_envelope(env), [])

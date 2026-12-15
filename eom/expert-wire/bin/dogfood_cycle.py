@@ -138,14 +138,17 @@ def main():
                                "old_row_still_signature_verifiable": old_verifiable,
                                "old_row_untouched": row1["canonical_sha"] != row2.get("canonical_sha")}
 
-    gate = (row1.get("ok") and row2.get("ok") and receipt["pin_recompute"]["pass"]
-            and parity["parity"] == "pass" and old_verifiable and receipt["feed_binding_marker_visible"])
     # 8. parity RE-RUN after the final append: the receipt must reflect the final ledger
     # state, not a point-in-time snapshot taken before the supersession re-ask (housekeeping).
     rc, out, err = run([sys.executable, os.path.join(HERE, "seams_fyi_relay.py"),
                         "--db", args.ledger, "--pin-file", pin_file,
                         "--parity-out", os.path.join(DOG, "parity-receipt.json")])
     receipt["view_parity_final"] = json.load(open(os.path.join(DOG, "parity-receipt.json")))
+    # PR #15 round-2 fix: the gate folds in the FINAL parity receipt, not just the
+    # pre-supersession snapshot - a gate computed before step 8 could pass on stale parity.
+    gate = (row1.get("ok") and row2.get("ok") and receipt["pin_recompute"]["pass"]
+            and parity["parity"] == "pass" and old_verifiable and receipt["feed_binding_marker_visible"]
+            and receipt["view_parity_final"]["parity"] == "pass")
     receipt["gate"] = "pass" if gate else "fail"
     receipt["ts_end"] = ac.now_utc()
     json.dump(receipt, open(args.receipt, "w"), indent=1)

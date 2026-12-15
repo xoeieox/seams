@@ -177,16 +177,18 @@ class H(BaseHTTPRequestHandler):
             _q.put_nowait((q, opt_out, slot))
         except queue.Full:
             return self._send(503, {"error": "queue_full"})
-        # F4 regression fix (2026-12-14): the slot-hold refactor dropped the worker launch,
-        # so _work never ran and every ask ended reply_timeout. The worker fills the slot.
-        threading.Thread(target=self._work, args=(q, opt_out, slot), daemon=True).start()
+        # F4 regression fix round 2 (2026-12-14): the per-request thread bypassed _q, so
+        # the queue was never drained and filled after QUEUE_BOUND asks (503-on-full forever).
+        # The single daemon consumer started in main() now drains _q and fills the slot;
+        # the bounded queue remains the admission control.
         try:
             payload = slot.get(timeout=SYNTH_TIMEOUT + ATTEST_WAIT)
         except queue.Empty:
             return self._send(504, {"error": "reply_timeout"})
         self._send(200, payload)
 
-    def _work(self, q, opt_out, slot):
+
+def work(q, opt_out, slot):
         ans = synth(q)
         rec = append_attest(ans, opt_out)
         # signed reply over the request|reply envelope (expert key signs the reply)
@@ -204,7 +206,16 @@ class H(BaseHTTPRequestHandler):
                                              "question_hash": rec.get("question_hash")}})
 
 
+def consume_queue():
+    """PR #15 round-2 fix: the queue consumer. Drains _q (bounded, admission control) and
+    fills each per-request slot; started as a daemon thread in main()."""
+    while True:
+        q, opt_out, slot = _q.get()
+        work(q, opt_out, slot)
+
+
 def main():
+    threading.Thread(target=consume_queue, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     print(json.dumps({"listening": f"127.0.0.1:{PORT}", "state": STATE}))
     srv.serve_forever()
