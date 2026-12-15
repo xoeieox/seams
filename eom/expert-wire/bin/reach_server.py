@@ -70,16 +70,32 @@ def allow(ip):
 
 
 def synth(question):
-    """Keeper-lane answer with the ~5s synthesis timeout (§6)."""
-    import concurrent.futures
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-        fut = ex.submit(ka.answer, question, STATE["corpus_head_ref"])
+    """Keeper-lane answer with the ~5s synthesis timeout (§6).
+
+    Round-4 fix (PR-Agent): the old code ran the executor under a context manager, so
+    __exit__ called shutdown(wait=True) and the ~5s bound was NOT enforced - after
+    fut.result(timeout=SYNTH_TIMEOUT) raised TimeoutError the block still waited for
+    ka.answer to return (ssh/sqlite3 path bounded at 20s). The worker is now a bare
+    daemon thread with a result slot: the timeout branch is reached at SYNTH_TIMEOUT,
+    a late-returning answer is abandoned, and the daemon worker never blocks exit."""
+    box = queue.Queue(maxsize=1)
+
+    def _run():
         try:
-            return fut.result(timeout=SYNTH_TIMEOUT)
-        except concurrent.futures.TimeoutError:
-            return {"question": question, "hits": [], "citations": [],
-                    "artifact_text": "synthesis timeout - the corpus does not hold this within 5s",
-                    "absent": True, "timeout": True}
+            box.put(("ok", ka.answer(question, STATE["corpus_head_ref"])))
+        except BaseException as e:  # propagate to the caller as fut.result() did
+            box.put(("err", e))
+
+    threading.Thread(target=_run, daemon=True).start()
+    try:
+        kind, val = box.get(timeout=SYNTH_TIMEOUT)
+    except queue.Empty:
+        return {"question": question, "hits": [], "citations": [],
+                "artifact_text": "synthesis timeout - the corpus does not hold this within 5s",
+                "absent": True, "timeout": True}
+    if kind == "err":
+        raise val
+    return val
 
 
 def answer_state_of(ans):
