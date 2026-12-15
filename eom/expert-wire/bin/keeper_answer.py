@@ -108,7 +108,7 @@ def mem_fts(query, limit=5):
     sql = (f"SELECT m.key, hex(CAST(snippet(memories_fts, 1, '[', ']', '…', 12) AS BLOB)), "
            f"hex(CAST(m.content AS BLOB)) "
            f"FROM memories_fts JOIN memories m ON m.rowid = memories_fts.rowid "
-           f"WHERE memories_fts MATCH {q} {_WITHHELD_EXCLUSION} LIMIT {limit}")
+           f"WHERE memories_fts MATCH {q} {_WITHHELD_EXCLUSION} LIMIT {int(limit)}")
     if _db_access() == "local":
         cmd = ["sqlite3", _mem_db_path()]
     else:

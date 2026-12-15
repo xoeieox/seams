@@ -29,6 +29,8 @@ ATTEST_WAIT = 25.0                   # append_attest subprocess bound (§6 abuse
 QUEUE_BOUND = 32                     # bounded queue; 503-on-full (§6)
 TOKEN_BUCKET = 10                    # per-IP tokens
 TOKEN_REFILL = 1.0                   # tokens/sec
+WORKER_CAP = 8                       # round-3 fix: bounded in-flight work per dequeued ask
+_BUCKET_CAP = 1024                   # round-3 fix: hard cap on the per-IP bucket map
 
 _q = queue.Queue(maxsize=QUEUE_BOUND)
 _buckets = {}
@@ -55,6 +57,15 @@ def allow(ip):
             _buckets[ip] = (toks, now)
             return False
         _buckets[ip] = (toks - 1, now)
+        # Round-3 security fix: _buckets never evicted. Drop entries idle past 2x the
+        # refill window (fully refilled and stale), then hard-cap the map by oldest ts.
+        if len(_buckets) > _BUCKET_CAP:
+            stale = 2 * TOKEN_BUCKET / TOKEN_REFILL
+            for k in [k for k, (_, t) in _buckets.items() if now - t > stale]:
+                _buckets.pop(k, None)
+            if len(_buckets) > _BUCKET_CAP:
+                for k, _ in sorted(_buckets.items(), key=lambda kv: kv[1][1])[:len(_buckets) - _BUCKET_CAP]:
+                    _buckets.pop(k, None)
         return True
 
 
@@ -179,7 +190,7 @@ class H(BaseHTTPRequestHandler):
             return self._send(503, {"error": "queue_full"})
         # F4 regression fix round 2 (2026-12-14): the per-request thread bypassed _q, so
         # the queue was never drained and filled after QUEUE_BOUND asks (503-on-full forever).
-        # The single daemon consumer started in main() now drains _q and fills the slot;
+        # The bounded-fanout consumer started in main() now drains _q and fills the slot;
         # the bounded queue remains the admission control.
         try:
             payload = slot.get(timeout=SYNTH_TIMEOUT + ATTEST_WAIT)
@@ -206,12 +217,27 @@ def work(q, opt_out, slot):
                                              "question_hash": rec.get("question_hash")}})
 
 
+_worker_sem = threading.Semaphore(WORKER_CAP)
+
+
+def _work_guarded(q, opt_out, slot):
+    try:
+        work(q, opt_out, slot)
+    finally:
+        _worker_sem.release()
+
+
 def consume_queue():
-    """PR #15 round-2 fix: the queue consumer. Drains _q (bounded, admission control) and
-    fills each per-request slot; started as a daemon thread in main()."""
+    """PR #15 round-3 fix: bounded-fanout consumer. Drains _q (bounded, admission control)
+    and spawns one worker per ask, capped by _worker_sem, so a burst no longer serialises
+    behind one slow work() (synth ~5s + append ~25s) while handlers hold 30s on their slot.
+    503-on-full admission is unchanged: when all WORKER_CAP workers are busy the drainer
+    blocks, the queue fills, and new asks get 503 as before. Started as a daemon thread in
+    main()."""
     while True:
         q, opt_out, slot = _q.get()
-        work(q, opt_out, slot)
+        _worker_sem.acquire()
+        threading.Thread(target=_work_guarded, args=(q, opt_out, slot), daemon=True).start()
 
 
 def main():

@@ -50,6 +50,12 @@ ATTEST_ROW_SCHEMA = {
         # so emitted rows are never __malformed.
         "answer_state": {"type": "string",
                          "enum": ["answered", "withheld", "absent", "timeout"]},
+        # Round-3 fix (PR #15 review 2026-12-14): SCHEMA DRIFT 2 closed - attest_core emits
+        # cited_visibility_classes when --cited-classes is passed; additionalProperties
+        # False rejected the row. Same three classes attest_core validates.
+        "cited_visibility_classes": {"type": "array",
+                                     "items": {"type": "string",
+                                               "enum": ["withheld", "secret", "unclassified"]}},
         "supersedes": {"type": "object"},
     },
 }
