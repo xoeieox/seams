@@ -1,0 +1,18 @@
+{
+  "id": "v3n",
+  "title": "Work: implement ledger-key gate on /api/ask",
+  "description": "Leg 2 of 3 (work). Blocked by light-review 0sy.\n\nImplement the ledger-key gate per epic 04c constraints 1-7 and handoffs/2026-12-16-ledger-key-gate-design.md:\n- /api/ask accepts key + signature-over-request payload (sign the request body with the depositor key); bare requests rejected.\n- Face verifies signature AND ledger membership (depositor key / pointer hash) before processing.\n- Unknown key -\u003e explicit 'deposit first' reject (distinct code path, not a drop).\n- Ledger lookup failure / BRIX outage -\u003e HARD BLOCK reject, no fail-forward (11-30 council ruling).\n- Per-IP token bucket + CF seams-fyi-per-ip-30-10s stay in force; gate stacks on top.\n- Bootstrap seed set: Erah's key + small known-key set so the door is not empty day one.\n- Consent invariant documented: deposit voluntary =\u003e membership = consent-to-be-contacted.\n\nVerification battery (name each in the PR): bare-request reject; valid sig + known key -\u003e 200; valid sig + unknown key -\u003e deposit-first; bad sig -\u003e reject; ledger down -\u003e hard block; bucket still 429s under flood; seed keys accepted on day one.\n\nDeliverable: branch + PR with battery results. Do not end without the PR.",
+  "notes": "2026-12-16 10:22 - Work leg done: gate implemented (ledger_gate/key_deposit/ledger_seed/reach_server wiring, F1 skew+replay cache), battery 18/18 green, PR http://100.100.52.102:3000/lapis/seams/pulls/16 open mergeable, 1r8 clear to fire.",
+  "status": "closed",
+  "priority": 2,
+  "type": "task",
+  "owner": "lab@openclaw.local",
+  "blocked_by": [
+    "0sy"
+  ],
+  "parent": "04c",
+  "created_by": "lab@openclaw.local",
+  "created_at": "2026-12-16T18:03:56.866131939Z",
+  "updated_at": "2026-12-16T18:22:18.482519105Z",
+  "closed_at": "2026-12-16T18:22:15.797687692Z"
+}

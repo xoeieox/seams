@@ -43,7 +43,15 @@ BEGIN SELECT RAISE(ABORT, 'seams-ledger-append-only: no delete'); END""",
 BEFORE INSERT ON seams_ledger
 WHEN NEW.writer IS NOT NULL AND (NEW.sig IS NULL OR NEW.writer_verified IS NULL)
 BEGIN SELECT RAISE(ABORT, 'writer-floor: writer set but sig or writer_verified missing'); END""",
+"""CREATE INDEX IF NOT EXISTS idx_seams_ledger_key_kind ON seams_ledger(key, kind, version)""",
 ]
+
+# Ledger-key gate kinds (epic 04c, leg v3n): depositor keys live in the SAME
+# append-only table - kind 'key_deposit' (key = "key:ed25519:<pub-b64>", content =
+# signed deposit envelope) and kind 'key_revocation' (appended tombstone; the
+# no-UPDATE/no-DELETE triggers above make append the only revocation mechanism).
+# Lookup = latest row per key across both kinds (ledger_gate.lookup). The index
+# above serves that query; no other schema change (dark-launch additive).
 
 def main():
     db = sys.argv[1]
