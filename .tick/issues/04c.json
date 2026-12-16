@@ -1,0 +1,12 @@
+{
+  "id": "04c",
+  "title": "Seams Expert /api/ask: ledger-key gate (signature-over-request)",
+  "description": "Epic: gate the Seams Expert /api/ask endpoint on ledger-key membership with signature-over-request proof.\n\nGROUNDING (mem.db on BRIX): decision/seams-keys-to-deposit-pointer-hash-2026-11-18 (keys-to-deposit is law: read wide without keys, deposit requires keys, attribution requires signatures, agents need own keys); infra/seams-expert-public-reach-2026-12-15 (expert.seams.fyi -\u003e 127.0.0.1:18083 face via CF tunnel seams-node-one); decision/seams-expert-wire-go-live-packet-2026-12-14; finding/km-seams-request-deposit-reconciliation-2026-12-14. 11-30 council ruling: BRIX-outage / ledger-lookup-failure = HARD BLOCK, no fail-forward.\n\nCODE POINTERS: eom/expert-wire/bin/reach_server.py - do_POST /api/ask (~L181: body cap, per-IP bucket allow() ~L46, queue 32/503, synth 5s, attest append); ledger EXPERT_WIRE_LEDGER (dogfood/ledger.db, SQLite); signing helpers in eom/expert-wire/bin/attest_core.py (sign_body, pub_b64_of, load_priv, question_hash). CF zone rule seams-fyi-per-ip-30-10s sits at the zone layer.\n\nDESIGN CONSTRAINTS (binding):\n1. /api/ask rejects bare requests; each request carries a key and the face unit verifies that key against the Seams ledger (depositor key / pointer hash) before processing.\n2. Signature-over-request proof: sign the payload with the key; face verifies signature AND ledger membership - not bare key presentation.\n3. Key not in ledger -\u003e reject with a 'deposit first' answer, not a silent drop.\n4. Stacks ON TOP of the existing per-IP token bucket and CF zone rule seams-fyi-per-ip-30-10s, not instead of them.\n5. BRIX-outage / ledger-lookup-failure = HARD BLOCK reject, no fail-forward (11-30 council ruling).\n6. Bootstrap seed set = Erah's key plus a small set of known keys so the door is not empty on day one.\n7. Consent invariant: deposit is voluntary, so ledger membership doubles as consent-to-be-contacted.\n\nCHAIN: light-review -\u003e work -\u003e review, dependency-enforced frontier (work -b light-review; review -b work --requires review). Design note: handoffs/2026-12-16-ledger-key-gate-design.md (this repo, spine branch). Do NOT build the full change in the cut turn - legs execute the chain.",
+  "status": "open",
+  "priority": 2,
+  "type": "task",
+  "owner": "lab@openclaw.local",
+  "created_by": "lab@openclaw.local",
+  "created_at": "2026-12-16T18:03:54.146591756Z",
+  "updated_at": "2026-12-16T18:03:54.146591756Z"
+}

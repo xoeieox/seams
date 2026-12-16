@@ -1,0 +1,13 @@
+{
+  "id": "0sy",
+  "title": "Light review: ledger-key gate design for /api/ask",
+  "description": "Leg 1 of 3 (light-review). No blockers - this is the frontier head.\n\nObjective: sanity-check the ledger-key gate design BEFORE work starts. Read handoffs/2026-12-16-ledger-key-gate-design.md and the epic 04c body; verify against live code: eom/expert-wire/bin/reach_server.py (do_POST /api/ask ~L181, per-IP allow() ~L46), eom/expert-wire/bin/attest_core.py (signing helpers), ledger at EXPERT_WIRE_LEDGER (dogfood/ledger.db).\n\nCheck specifically: (a) signature-over-request scheme is verifiable with existing attest_core primitives; (b) 'deposit first' reject path is distinct from silent drop and from 429/503; (c) hard-block-on-lookup-failure does not accidentally fail-forward on ledger timeout; (d) seed set (Erah key + known keys) is where the design says; (e) consent invariant wording holds (deposit voluntary =\u003e membership = consent-to-be-contacted); (f) stacking with per-IP bucket + CF rule seams-fyi-per-ip-30-10s is additive, not replacing.\n\nDeliverable: findings list (gap / ok per item a-f) posted as a tick comment; no code changes. Do not end without the findings.",
+  "status": "open",
+  "priority": 2,
+  "type": "task",
+  "owner": "lab@openclaw.local",
+  "parent": "04c",
+  "created_by": "lab@openclaw.local",
+  "created_at": "2026-12-16T18:03:56.10759617Z",
+  "updated_at": "2026-12-16T18:03:56.10759617Z"
+}

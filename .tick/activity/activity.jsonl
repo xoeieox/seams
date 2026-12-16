@@ -1,0 +1,4 @@
+{"ts":"2026-12-16T18:03:54.146755569Z","tick":"04c","action":"create","actor":"lab@openclaw.local","data":{"priority":2,"title":"Seams Expert /api/ask: ledger-key gate (signature-over-request)","type":"task"}}
+{"ts":"2026-12-16T18:03:56.107787491Z","tick":"0sy","action":"create","actor":"lab@openclaw.local","epic":"04c","data":{"priority":2,"title":"Light review: ledger-key gate design for /api/ask","type":"task"}}
+{"ts":"2026-12-16T18:03:56.866262493Z","tick":"v3n","action":"create","actor":"lab@openclaw.local","epic":"04c","data":{"priority":2,"title":"Work: implement ledger-key gate on /api/ask","type":"task"}}
+{"ts":"2026-12-16T18:03:57.495959251Z","tick":"1r8","action":"create","actor":"lab@openclaw.local","epic":"04c","data":{"priority":2,"title":"Review: ledger-key gate PR (webhook reviewer + adjudication)","type":"task"}}

@@ -1,0 +1,17 @@
+{
+  "id": "1r8",
+  "title": "Review: ledger-key gate PR (webhook reviewer + adjudication)",
+  "description": "Leg 3 of 3 (review). Blocked by work v3n; requires review gate before close.\n\nOpen the PR through the Forgejo API (lapis/seams, 100.100.52.102:3000) and read the pragent-webhook reviewer verdict (:8420, auto-fires on PR open/push). Adjudicate findings per review-pass-adjudication: reviewer reads the raw diff; land the ruling as a mem key. Check the battery from leg v3n actually ran: bare-request reject, deposit-first path, bad-sig reject, hard-block-on-ledger-down, bucket stacking, seed set. Merge only when adjudicated clean with no open blockers (standing merge order).\n\nDeliverable: PR url, reviewer verdict id, adjudication mem key, merge receipt (or explicit stop reason). Do not end without them.",
+  "status": "open",
+  "priority": 2,
+  "type": "task",
+  "owner": "lab@openclaw.local",
+  "blocked_by": [
+    "v3n"
+  ],
+  "parent": "04c",
+  "requires": "review",
+  "created_by": "lab@openclaw.local",
+  "created_at": "2026-12-16T18:03:57.495826607Z",
+  "updated_at": "2026-12-16T18:03:57.495826607Z"
+}
