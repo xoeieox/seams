@@ -36,7 +36,7 @@ DEFAULT_VISIBILITY = "less-public"          # fail-closed secrecy-ladder default
 # from absence; withheld = corpus-consent withholding ONLY (§8.4), never a catch-all.
 # Pointer law: answer_pointer iff answered; withheld/absent/timeout carry none.
 ANSWER_STATES = ("answered", "withheld", "absent", "timeout")
-KIND = "attest"                              # one of the five registered ledger kinds
+KIND = "attest"                              # registered ledger kind (dual-anchor v0 adds 8 more; kind column unconstrained, no registry row)
 
 # Named pin-range config value (§7, Erah ruling 2026-12-14 13:45 PST): the pin ranges
 # over the public projection only. Shipped as a named config value; the feed labels it.

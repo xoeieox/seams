@@ -31,7 +31,7 @@ loopback; per-IP bucketing reads CF-Connecting-IP (set by cloudflared on the
 loopback hop) and falls back to client_address - which degenerates to one shared
 bucket for tunnel traffic, the sanctioned shared-bucket posture.
 """
-import datetime, hashlib, os, re, sqlite3, threading, time
+import datetime, hashlib, json, os, re, sqlite3, threading, time
 
 import attest_core as ac
 
@@ -49,6 +49,18 @@ TS_SKEW_WINDOW = 300.0
 LEDGER_LOOKUP_TIMEOUT = 2.0
 # F1: replay cache bound (entries) - sha256(sig) -> expiry epoch.
 REPLAY_CAP = 4096
+# Linkage fold (seams-dual-anchor-v0): gate-log sink for the third-state answer.
+GATE_LOG = os.environ.get("EXPERT_WIRE_GATELOG",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dogfood", "gate-events.jsonl"))
+
+
+def _log_linkage(key, state, degraded):
+    try:
+        with open(GATE_LOG, "a") as f:
+            f.write(json.dumps({"ts": ac.now_utc(), "event": "linkage", "key": key,
+                                "linkage_state": state, "degraded": degraded}) + "\n")
+    except OSError:
+        pass
 
 # Depositor-key representation: "key:ed25519:<pub-b64 of raw32>".
 KEY_RE = re.compile(r"^key:ed25519:[A-Za-z0-9+/]{43}=$")
@@ -93,59 +105,84 @@ def reset_replay_cache():
 
 def lookup(db_path, key_id):
     """Resolve a depositor key against the ledger. Returns
-    (status, pub_b64_or_None) with status in:
+    (status, pub_b64_or_None, link) with status in:
       admitted | absent | revoked | lease_expired | locked | missing | corrupt
     Latest row per key wins across both deposit kinds (append-only: revocation is
-    an appended tombstone, rotation supersedes by version - F5)."""
+    an appended tombstone, rotation supersedes by version - F5). link is the
+    linkage fold (seams-dual-anchor-v0): None, or {state, degraded, anchor} when
+    an ACTIVE pairing row exists for this key. Actor-status and linkage carry
+    different kind-sets, so the LIMIT-1 actor query is NOT widened; the linkage
+    latest-row-PER-KIND resolution is a second indexed fetch on the SAME
+    connection (degraded derivation), never a new connect."""
     if not os.path.exists(db_path):
-        return "missing", None
+        return "missing", None, None
     try:
         con = sqlite3.connect(db_path, timeout=LEDGER_LOOKUP_TIMEOUT)
     except sqlite3.Error:
-        return "locked", None
+        return "locked", None, None
+    link = None
     try:
         row = con.execute(
             "SELECT kind, content, version FROM seams_ledger "
             "WHERE key = ? AND kind IN (?, ?) ORDER BY version DESC LIMIT 1",
             (key_id, DEPOSIT_KIND, REVOCATION_KIND)).fetchone()
+        # Linkage fold: latest row PER KIND across the linkage kind-set, on the
+        # SAME connection. key_pairing rows are non-admission-relevant (the actor
+        # query above never selects them), so the third state cannot be misread
+        # as a deposit/tombstone verdict on the shipped hot path.
+        try:
+            lrow = con.execute(
+                "SELECT kind, content FROM seams_ledger WHERE key = ? "
+                "AND kind IN (?,?,?) ORDER BY version DESC LIMIT 1",
+                (key_id, "key_pairing", "leaf_unpair", "leaf_migration")).fetchone()
+            if lrow and lrow[0] in ("key_pairing", "leaf_migration"):
+                anchor = json.loads(lrow[1]).get("anchor")
+                degraded = False
+                if anchor:
+                    arow = con.execute(
+                        "SELECT kind FROM seams_ledger WHERE key = ? "
+                        "ORDER BY version DESC LIMIT 1", (anchor,)).fetchone()
+                    degraded = bool(arow and arow[0] == REVOCATION_KIND)
+                link = {"state": "link-exists-undisclosed", "degraded": degraded, "anchor": anchor}
+        except sqlite3.Error:
+            pass
     except sqlite3.OperationalError as e:
         # R3 (PR #16 review): "no such table" is the unbootstrapped-db case and
         # F6 enumerates it under MISSING (no db file / no seams_ledger table);
         # only the busy timeout is locked. The old code let OperationalError
         # swallow no-table into detail=locked, contradicting F6 + this comment.
         if "no such table" in str(e):
-            return "missing", None
-        return "locked", None          # database is locked / busy timeout
+            return "missing", None, None
+        return "locked", None, None          # database is locked / busy timeout
     except sqlite3.DatabaseError:
-        return "corrupt", None
+        return "corrupt", None, None
     except sqlite3.Error:
-        return "missing", None         # no such table (unbootstrapped db)
+        return "missing", None, None         # no such table (unbootstrapped db)
     finally:
         con.close()
     if row is None:
-        return "absent", None
+        return "absent", None, None
     kind, content, _version = row
     if kind == REVOCATION_KIND:
-        return "revoked", None
+        return "revoked", None, None
     try:
-        import json
         env = json.loads(content)
     except Exception:
-        return "corrupt", None
+        return "corrupt", None, None
     pub = env.get("pub")
     lease = env.get("lease_until")
     if lease:
         try:
             if time.time() >= _lease_epoch(lease):
-                return "lease_expired", pub
+                return "lease_expired", pub, link
         except Exception:
-            return "lease_expired", pub
+            return "lease_expired", pub, link
     if not pub or not KEY_RE.fullmatch(key_id_of(pub)):
-        return "corrupt", None
-    return "admitted", pub
+        return "corrupt", None, None
+    return "admitted", pub, link
 
 
-def gate(body, db_path, now=None):
+def gate(body, db_path, now=None, linkage_out=None):
     """Run gates 1-3 on a parsed /api/ask body. Returns (code, obj) on reject,
     None when the request passes the gate and may enter bucket/queue admission."""
     now = now if now is not None else time.time()
@@ -169,7 +206,7 @@ def gate(body, db_path, now=None):
     if _replay_seen(sig_sha):
         return 403, {"error": "replay"}
     # 2. Ledger membership - infra failures HARD BLOCK (no fail-forward).
-    status, pub = lookup(db_path, key)
+    status, pub, link = lookup(db_path, key)
     if status in ("locked", "missing", "corrupt"):
         return 503, {"error": "ledger_unavailable", "detail": status}
     if status == "absent":
@@ -181,5 +218,12 @@ def gate(body, db_path, now=None):
     # 3. Signature over the canonical request payload (sig excluded by canonical_bytes).
     if not ac.verify_sig(pub, body, sig):
         return 403, {"error": "bad_signature"}
+    # Linkage third state: never a bare no while an ACTIVE pairing row exists.
+    if link:
+        if body.get("disclose_link"):
+            link["state"] = "linked"
+        _log_linkage(key, link["state"], link["degraded"])
+        if linkage_out is not None:
+            linkage_out.update(link)
     _replay_put(sig_sha, now)
     return None
