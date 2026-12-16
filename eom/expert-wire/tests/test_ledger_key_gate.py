@@ -19,6 +19,12 @@ Names each verification item from the design note + F13 extensions:
  14. expired lease                        -> lease key not admitted forever
  15. deposit path (F4): POST /api/deposit admits a new key (F7
      agent-may-deposit-its-own).
+ 16. R1: every key row is signature-verifiable against its stored
+     content (CLI deposit, CLI revoke, /api/deposit stored body).
+ 17. R2: captured deposit replays -> 403 replay, row appended once.
+ 18. R2: deposit ts outside skew window  -> 400 ts_skew.
+ 19. R2: deposit flood                   -> bucket still 429s.
+ 20. R3: unbootstrapped db (no table)    -> 503 detail=missing (F6).
 
 Harness: the face runs IN-PROCESS on an ephemeral loopback port with synth and
 append_attest stubbed, so every gate path is exercised over real HTTP without
@@ -113,7 +119,8 @@ class TestLedgerKeyGate(unittest.TestCase):
         self.srv = GateServer(self.db)
         self.addCleanup(self.srv.addCleanup_restore)
         self.priv, self.pub = new_key()
-        kd.append_deposit(self.db, self.pub, ac.sign_body(self.priv, kd.deposit_envelope(self.pub)))
+        env = kd.deposit_envelope(self.pub)
+        kd.append_deposit(self.db, self.pub, env, ac.sign_body(self.priv, env))
 
     # 1. bare request
     def test_bare_request_400(self):
@@ -244,8 +251,8 @@ class TestLedgerKeyGate(unittest.TestCase):
 
     # 13. tombstone revocation (F5)
     def test_revoked_key_not_admitted(self):
-        kd.append_revocation(self.db, self.pub, ac.sign_body(self.priv, {"revoked": True}),
-                             "rotated out")
+        env = kd.revocation_envelope(self.pub, "rotated out")
+        kd.append_revocation(self.db, self.pub, env, ac.sign_body(self.priv, env))
         code, out = self.srv.post("/api/ask", signed_ask(self.priv, self.pub), ip="9.0.0.14")
         self.assertEqual(code, 402)
         self.assertEqual(out["detail"], "revoked")
@@ -254,9 +261,8 @@ class TestLedgerKeyGate(unittest.TestCase):
     def test_expired_lease_not_admitted(self):
         priv, pub = new_key()
         lease = "2026-12-15T00:00:00.000Z"
-        kd.append_deposit(self.db, pub,
-                          ac.sign_body(priv, kd.deposit_envelope(pub, lease, "neo")),
-                          lease_until=lease, agent="neo")
+        env = kd.deposit_envelope(pub, lease, "neo")
+        kd.append_deposit(self.db, pub, env, ac.sign_body(priv, env))
         code, out = self.srv.post("/api/ask", signed_ask(priv, pub), ip="9.0.0.15")
         self.assertEqual(code, 402)
         self.assertEqual(out["detail"], "lease_expired")
@@ -274,7 +280,7 @@ class TestLedgerKeyGate(unittest.TestCase):
 
     def test_deposit_bad_sig_403(self):
         priv, pub = new_key()
-        dep = {"pub": pub}
+        dep = {"pub": pub, "ts": time.time()}
         dep["sig"] = foreign_sig(dep)
         code, out = self.srv.post("/api/deposit", dep, ip="9.0.0.17")
         self.assertEqual(code, 403)
@@ -286,6 +292,92 @@ class TestLedgerKeyGate(unittest.TestCase):
         self.assertEqual(lg.lookup(self.db, lg.key_id_of(pub2))[0], "absent")
         self.assertEqual(lg.lookup(self.db, lg.key_id_of(self.pub))[0], "admitted")
         self.assertEqual(lg.lookup("/no/such/db.db", lg.key_id_of(self.pub))[0], "missing")
+
+    # 16. R1: rows signature-verifiable against stored content
+    def test_rows_sig_verifiable_vs_content(self):
+        # (a) /api/deposit path: stored content = the signed body (R1 route b).
+        priv1, pub1 = new_key()
+        dep = {"pub": pub1, "ts": time.time()}
+        dep["sig"] = ac.sign_body(priv1, dep)
+        code, body = self.srv.post("/api/deposit", dep, ip="9.0.0.18")
+        self.assertEqual(code, 200, body)
+        # (b) CLI deposit path (the deposited_at double-build fix).
+        priv2, pub2 = new_key()
+        fd, privfile2 = tempfile.mkstemp()
+        os.write(fd, priv2.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption()).decode().encode())
+        os.close(fd)
+        r = subprocess.run([sys.executable, os.path.join(BIN, "key_deposit.py"),
+                            "--db", self.db, "--pub", pub2, "--priv", privfile2],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # (c) CLI revoke path (the revoked_at="sig" placeholder fix).
+        r = subprocess.run([sys.executable, os.path.join(BIN, "key_deposit.py"),
+                            "--db", self.db, "--pub", pub2, "--priv", privfile2,
+                            "--revoke", "--reason", "rotated out"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # Every signed key row in the ledger verifies against its stored content.
+        con = sqlite3.connect(self.db)
+        rows = con.execute(
+            "SELECT kind, key, content, sig FROM seams_ledger "
+            "WHERE kind IN ('key_deposit','key_revocation') AND sig IS NOT NULL").fetchall()
+        con.close()
+        self.assertGreaterEqual(len(rows), 4)
+        for kind, key, content, sig in rows:
+            pub_b64 = key.split(":", 2)[2]
+            self.assertTrue(ac.verify_sig(pub_b64, json.loads(content), sig),
+                            f"{kind} row not verifiable against stored content")
+
+    # 17. R2: captured deposit replays -> 403, appended once
+    def test_deposit_replay_403(self):
+        priv, pub = new_key()
+        dep = {"pub": pub, "ts": time.time()}
+        dep["sig"] = ac.sign_body(priv, dep)
+        code1, _ = self.srv.post("/api/deposit", dep, ip="9.0.0.19")
+        self.assertEqual(code1, 200)
+        code2, out = self.srv.post("/api/deposit", dep, ip="9.0.0.19")
+        self.assertEqual(code2, 403)
+        self.assertEqual(out["error"], "replay")
+        con = sqlite3.connect(self.db)
+        n = con.execute("SELECT COUNT(*) FROM seams_ledger WHERE key = ?",
+                        (lg.key_id_of(pub),)).fetchone()[0]
+        con.close()
+        self.assertEqual(n, 1)
+
+    # 18. R2: deposit ts freshness
+    def test_deposit_ts_skew_400(self):
+        priv, pub = new_key()
+        dep = {"pub": pub, "ts": time.time() - lg.TS_SKEW_WINDOW - 60}
+        dep["sig"] = ac.sign_body(priv, dep)
+        code, out = self.srv.post("/api/deposit", dep, ip="9.0.0.20")
+        self.assertEqual(code, 400)
+        self.assertEqual(out["error"], "ts_skew")
+
+    # 19. R2: deposit flood -> bucket still 429s (fresh keys: replay never fires)
+    def test_deposit_flood_429(self):
+        seen_429 = False
+        for i in range(rs.TOKEN_BUCKET + 4):
+            priv, pub = new_key()
+            dep = {"pub": pub, "ts": time.time()}
+            dep["sig"] = ac.sign_body(priv, dep)
+            code, _ = self.srv.post("/api/deposit", dep, ip="9.0.0.21")
+            if code == 429:
+                seen_429 = True
+        self.assertTrue(seen_429, "deposit flood never hit the bucket: unthrottled?")
+
+    # 20. R3: unbootstrapped db (file exists, no seams_ledger table) -> missing
+    def test_unbootstrapped_db_missing(self):
+        fd, db = tempfile.mkstemp(suffix=".db")
+        os.close(fd)   # zero-byte file: valid empty sqlite db, no tables
+        self.assertEqual(lg.lookup(db, lg.key_id_of(self.pub))[0], "missing")
+        srv = GateServer(db)
+        self.addCleanup(srv.addCleanup_restore)
+        code, body = srv.post("/api/ask", signed_ask(self.priv, self.pub), ip="9.0.0.22")
+        self.assertEqual(code, 503)
+        self.assertEqual(body["error"], "ledger_unavailable")
+        self.assertEqual(body["detail"], "missing")
 
 
 if __name__ == "__main__":

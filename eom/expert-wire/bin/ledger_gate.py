@@ -108,7 +108,13 @@ def lookup(db_path, key_id):
             "SELECT kind, content, version FROM seams_ledger "
             "WHERE key = ? AND kind IN (?, ?) ORDER BY version DESC LIMIT 1",
             (key_id, DEPOSIT_KIND, REVOCATION_KIND)).fetchone()
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as e:
+        # R3 (PR #16 review): "no such table" is the unbootstrapped-db case and
+        # F6 enumerates it under MISSING (no db file / no seams_ledger table);
+        # only the busy timeout is locked. The old code let OperationalError
+        # swallow no-table into detail=locked, contradicting F6 + this comment.
+        if "no such table" in str(e):
+            return "missing", None
         return "locked", None          # database is locked / busy timeout
     except sqlite3.DatabaseError:
         return "corrupt", None

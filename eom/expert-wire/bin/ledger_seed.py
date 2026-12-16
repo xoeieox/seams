@@ -46,21 +46,23 @@ def main():
         # 1. signed name key
         erah_pub = open(args.erah_pub).read().strip()
         sig = None
+        # R1: envelope built ONCE, signed, stored as-is (no double-build drift).
+        env = kd.deposit_envelope(erah_pub, seeded_by="day-one-seed")
         if args.erah_priv:
             priv = ac.load_priv(args.erah_priv)
             assert ac.pub_b64_of(priv) == erah_pub, "erah-priv does not match erah-pub"
-            sig = ac.sign_body(priv, kd.deposit_envelope(erah_pub, seeded_by="day-one-seed"))
-        r = kd.append_deposit(args.db, erah_pub, sig, seeded_by="day-one-seed")
+            sig = ac.sign_body(priv, env)
+        r = kd.append_deposit(args.db, erah_pub, env, sig)
         seeded.append(("name-key", r))
         # 2. hardware key
         if args.hardware_pub:
             sig = None
+            env = kd.deposit_envelope(args.hardware_pub, seeded_by="day-one-seed")
             if args.hardware_priv:
                 priv = ac.load_priv(args.hardware_priv)
                 assert ac.pub_b64_of(priv) == args.hardware_pub, "hardware-priv mismatch"
-                sig = ac.sign_body(priv, kd.deposit_envelope(args.hardware_pub,
-                                                             seeded_by="day-one-seed"))
-            r = kd.append_deposit(args.db, args.hardware_pub, sig, seeded_by="day-one-seed")
+                sig = ac.sign_body(priv, env)
+            r = kd.append_deposit(args.db, args.hardware_pub, env, sig)
             seeded.append(("hardware-key", r))
         # 3. lease-to-agent
         if args.agent:
@@ -70,14 +72,15 @@ def main():
             sig = None
             if args.lease_priv:
                 priv = ac.load_priv(args.lease_priv)
-                sig = ac.sign_body(priv, kd.deposit_envelope(ac.pub_b64_of(priv),
-                                                             lease_until, args.agent,
-                                                             seeded_by="day-one-seed"))
                 pub = ac.pub_b64_of(priv)
+                env = kd.deposit_envelope(pub, lease_until, args.agent,
+                                          seeded_by="day-one-seed")
+                sig = ac.sign_body(priv, env)
             else:
                 pub = erah_pub   # estate-seeded lease on the name key
-            r = kd.append_deposit(args.db, pub, sig, lease_until, args.agent,
-                                  seeded_by="day-one-seed")
+                env = kd.deposit_envelope(pub, lease_until, args.agent,
+                                          seeded_by="day-one-seed")
+            r = kd.append_deposit(args.db, pub, env, sig)
             seeded.append(("lease-to-agent", r))
     except Exception as e:
         print(json.dumps({"ok": False, "error": str(e)}))

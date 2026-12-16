@@ -15,6 +15,7 @@ zero-cost opt-out (projection-excluded: the row still appends locally, renders n
 publicly). Disclosed at ask time via GET /api/ask-notice.
 """
 import json, os, queue, sqlite3, subprocess, sys, threading, time
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -232,7 +233,14 @@ class H(BaseHTTPRequestHandler):
         """F4 deposit path (the 402 hint points here): a self-signed deposit appends
         a key_deposit row; any agent may deposit its own key (F7 option 4). The
         signature is over the deposit payload with the depositor's OWN key - proof
-        of possession; membership then doubles as consent-to-be-contacted."""
+        of possession; membership then doubles as consent-to-be-contacted.
+
+        R2 (PR #16 review): the deposit path now rides the SAME per-IP bucket as
+        /api/ask, plus ts freshness (skew window) and the sha256(sig) replay
+        cache - a captured deposit appends AT MOST ONE row inside the window,
+        never unboundedly. R1: the stored content is the depositor's SIGNED BODY
+        (route b) - the sig column carries body['sig'], so the row verifies
+        against its stored content (canonical_bytes excludes sig)."""
         n = int(self.headers.get("content-length", 0))
         if n > BODY_CAP:
             return self._send(413, {"error": "body_cap", "cap": BODY_CAP})
@@ -240,20 +248,42 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n).decode())
         except Exception:
             return self._send(400, {"error": "bad_json"})
+        if not isinstance(body, dict):
+            return self._send(400, {"error": "bad_json"})
         pub, sig = body.get("pub"), body.get("sig")
         if not isinstance(pub, str) or not lg.PUB_RE.fullmatch(pub):
             return self._send(400, {"error": "malformed_key"})
         if not isinstance(sig, str) or not sig:
             return self._send(400, {"error": "malformed_sig"})
+        # R2: ts freshness - the F4 deposit shape always carries ts; outside the
+        # skew window a captured deposit is dead, inside it the replay cache binds.
+        ts = body.get("ts")
+        if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+            return self._send(400, {"error": "malformed_ts"})
+        now = time.time()
+        if abs(now - ts) > lg.TS_SKEW_WINDOW:
+            return self._send(400, {"error": "ts_skew", "window": lg.TS_SKEW_WINDOW})
+        # R2: replay - one append per captured sig inside the window.
+        sig_sha = hashlib.sha256(sig.encode()).hexdigest()
+        if lg._replay_seen(sig_sha):
+            return self._send(403, {"error": "replay"})
+        # R2: bucket - deposit stacks on the same per-IP bucket as ask (F3 keying).
+        ip = self.headers.get("CF-Connecting-IP") or self.client_address[0]
+        if not allow(ip):
+            return self._send(429, {"error": "throttled"})
         if not ac.verify_sig(pub, body, sig):
             return self._send(403, {"error": "bad_signature"})
         try:
-            rec = kd.append_deposit(STATE["ledger"], pub, sig, body.get("lease_until"),
-                                    body.get("agent"), body.get("note"))
-        except sqlite3.Error as e:
+            # R1 route (b): store the signed body as the row content.
+            rec = kd.append_deposit(STATE["ledger"], pub, body, sig)
+        except sqlite3.OperationalError as e:
+            detail = "missing" if "no such table" in str(e) else "locked"
+            return self._send(503, {"error": "ledger_unavailable", "detail": detail})
+        except sqlite3.Error:
             return self._send(503, {"error": "ledger_unavailable", "detail": "locked"})
         except Exception:
             return self._send(503, {"error": "ledger_unavailable", "detail": "missing"})
+        lg._replay_put(sig_sha, now)
         self._send(200, {"ok": True, "key": rec["key"], "version": rec["version"]})
 
 
