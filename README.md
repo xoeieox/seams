@@ -157,3 +157,14 @@ Seed cut under tag `v0.3-draft-seed.1`, carrying wire edition 0.3-draft.
 The 0.3-draft to 0.4 promotion is queued separately (stub behavior pins,
 claims API build-out, helper parity evidence) and will bump the wire
 edition in `spec/WIRE-V0.md` when it lands.
+
+## Naming note (2026-12-15)
+
+The protocol's third field was renamed from *compensation* to *resources*. The triad is now
+attribution, consent, resources - one word each, plain register. Two justifications:
+compensation asks what you got paid - transactional, acquisition-shaped - while resources asks
+what you pledge to share, at what granularity; and because consent is granular, resources are
+granular too. A resource is a pledge that something else makes good on: Seams holds the means
+(ledger, consent, receipt) but does not run the rail. The field stays open - one tree, $1, a
+compute token, a jug of milk - because a ledger of possibility must be flexible to receive a
+possibility I am unaware of.
