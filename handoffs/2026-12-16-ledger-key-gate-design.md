@@ -107,3 +107,45 @@ law) and the ask-time notice contract (§8.5).
 
 `tk ready` after the cut shows exactly `04c` + `0sy` — dependency-enforced
 frontier confirmed.
+
+## Implementation rulings (leg v3n, 2026-12-16)
+
+Bindings from light-review 0sy, as implemented on this branch:
+
+- **F1 (HIGH) — ts KEPT in the signed payload, defended by skew window +
+  replay cache.** Dropping ts would make a captured signed request replayable
+  forever. `ledger_gate.TS_SKEW_WINDOW = 300s` (both directions; outside →
+  `400 ts_skew`) plus a bounded replay cache keyed by sha256(sig), TTL = the
+  window, cap 4096 (inside-window repeat → `403 replay`).
+- **F2 — gate-vs-bucket ordering:** shape → ledger → signature run BEFORE the
+  per-IP bucket and queue (design-note order); bare/malformed requests are
+  rejected at shape and never consume bucket tokens. Bucket-ordering test
+  proves both halves.
+- **F3 — per-IP via CF-Connecting-IP:** the face is loopback behind the CF
+  tunnel, so `client_address` is always loopback; the bucket reads
+  `CF-Connecting-IP` (set by cloudflared on the loopback hop), falling back to
+  `client_address` — the sanctioned shared-bucket posture for tunnel traffic.
+- **F4 — deposit path:** the 402 hint names `POST /api/deposit` (same face):
+  a self-signed `{pub, sig, ts, lease_until?, agent?, note?}` deposit appends a
+  `key_deposit` row; `bin/key_deposit.py` is the CLI twin. Any agent may
+  deposit its own key (F7 option 4).
+- **F5 — ledger schema:** depositor key = `key:ed25519:<pub-b64>` in the same
+  append-only `seams_ledger` (kind `key_deposit`; lookup = latest row per key
+  across `key_deposit|key_revocation`, new index `idx_seams_ledger_key_kind`).
+  Revocation is an appended `key_revocation` TOMBSTONE — the existing
+  no-UPDATE/no-DELETE triggers make append the only mechanism. Rotation
+  supersedes by version; an expired `lease_until` is refused
+  (`402 detail lease_expired`), so neither a rotated-out nor an expired-lease
+  key is admitted forever.
+- **F6 — failure modes corrected:** the ledger is a LOCAL SQLite file; the
+  enumeration is **locked / missing / corrupt** (all `503 ledger_unavailable`
+  with `detail`, busy timeout 2s), not "BRIX outage". Key-absent is policy
+  (402), never a failure mode. Hard block, no fail-forward, kept.
+- **F7 — seed set tracks Erah's ruling:** `bin/ledger_seed.py` deposits the
+  signed name key (Erah), the hardware key (launcher-hwkey lane, when
+  presented), and the lease-to-agent row (lease_until + agent); the fourth
+  element — agent-may-deposit-its-own — is the open `/api/deposit` path, not a
+  row. Seed list lives in the ledger, not in code.
+- **F13 — battery extended:** replay, ts-skew, malformed-key, ledger
+  lock/timeout, bucket-ordering join the seven design-note items in
+  `tests/test_ledger_key_gate.py` (18 tests, all green).

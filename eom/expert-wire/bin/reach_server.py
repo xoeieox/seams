@@ -14,12 +14,14 @@ Ask-time notice (§8.5): every ask appends an attest row; visibility defaults le
 zero-cost opt-out (projection-excluded: the row still appends locally, renders nothing
 publicly). Disclosed at ask time via GET /api/ask-notice.
 """
-import json, os, queue, subprocess, sys, threading, time
+import json, os, queue, sqlite3, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import attest_core as ac
 import keeper_answer as ka
+import ledger_gate as lg
+import key_deposit as kd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("EXPERT_WIRE_PORT", "18083"))
@@ -178,22 +180,34 @@ class H(BaseHTTPRequestHandler):
             self._send(404, {"error": "not_found"})
 
     def do_POST(self):
+        if self.path == "/api/deposit":
+            return self.do_deposit()
         if self.path != "/api/ask":
             return self._send(404, {"error": "not_found"})
         n = int(self.headers.get("content-length", 0))
         if n > BODY_CAP:
             return self._send(413, {"error": "body_cap", "cap": BODY_CAP})
-        ip = self.client_address[0]
-        if not allow(ip):
-            return self._send(429, {"error": "throttled"})
         try:
             body = json.loads(self.rfile.read(n).decode())
-            q = body.get("question", "")
-            opt_out = bool(body.get("opt_out"))
         except Exception:
             return self._send(400, {"error": "bad_json"})
+        # Ledger-key gate (epic 04c, design note order): shape -> ledger membership
+        # -> signature-over-request, BEFORE bucket/queue admission (F2 ordering).
+        # Hard block on ledger failure (no fail-forward, 11-30 council ruling).
+        verdict = lg.gate(body, STATE["ledger"])
+        if verdict:
+            return self._send(verdict[0], verdict[1])
+        q = body.get("question", "")
+        opt_out = bool(body.get("opt_out"))
         if not q:
             return self._send(400, {"error": "empty_question"})
+        # F3: per-IP bucketing reads CF-Connecting-IP (the face is loopback behind
+        # the CF tunnel, so client_address is always loopback); the fallback is the
+        # shared-bucket posture for tunnel traffic. Bucket still applies to keyed
+        # depositors: the gate stacks ON TOP of it, never replaces it.
+        ip = self.headers.get("CF-Connecting-IP") or self.client_address[0]
+        if not allow(ip):
+            return self._send(429, {"error": "throttled"})
         # F4 fix (PR #15 review 2026-12-14): LOST REPLY closed. The handler now holds the
         # connection until the signed reply is ready: the bounded queue stays as admission
         # control (503-on-full), but each ask carries a per-request result slot that the
@@ -213,6 +227,34 @@ class H(BaseHTTPRequestHandler):
         except queue.Empty:
             return self._send(504, {"error": "reply_timeout"})
         self._send(200, payload)
+
+    def do_deposit(self):
+        """F4 deposit path (the 402 hint points here): a self-signed deposit appends
+        a key_deposit row; any agent may deposit its own key (F7 option 4). The
+        signature is over the deposit payload with the depositor's OWN key - proof
+        of possession; membership then doubles as consent-to-be-contacted."""
+        n = int(self.headers.get("content-length", 0))
+        if n > BODY_CAP:
+            return self._send(413, {"error": "body_cap", "cap": BODY_CAP})
+        try:
+            body = json.loads(self.rfile.read(n).decode())
+        except Exception:
+            return self._send(400, {"error": "bad_json"})
+        pub, sig = body.get("pub"), body.get("sig")
+        if not isinstance(pub, str) or not lg.PUB_RE.fullmatch(pub):
+            return self._send(400, {"error": "malformed_key"})
+        if not isinstance(sig, str) or not sig:
+            return self._send(400, {"error": "malformed_sig"})
+        if not ac.verify_sig(pub, body, sig):
+            return self._send(403, {"error": "bad_signature"})
+        try:
+            rec = kd.append_deposit(STATE["ledger"], pub, sig, body.get("lease_until"),
+                                    body.get("agent"), body.get("note"))
+        except sqlite3.Error as e:
+            return self._send(503, {"error": "ledger_unavailable", "detail": "locked"})
+        except Exception:
+            return self._send(503, {"error": "ledger_unavailable", "detail": "missing"})
+        self._send(200, {"ok": True, "key": rec["key"], "version": rec["version"]})
 
 
 def work(q, opt_out, slot):
