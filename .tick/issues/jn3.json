@@ -1,0 +1,16 @@
+{
+  "id": "jn3",
+  "title": "review: dual-anchor PR review",
+  "description": "Review the dual-anchor PR against the spec invariants: write-time one-anchor-per-leaf, cold-before-hot, zero migration, degraded derived, R1 sig discipline, gate third state, quorum eligibility vs tombstones.",
+  "status": "open",
+  "priority": 2,
+  "type": "task",
+  "owner": "conductor@glass.simplelogin.com",
+  "after": [
+    "k2r"
+  ],
+  "requires": "review",
+  "created_by": "conductor@glass.simplelogin.com",
+  "created_at": "2026-12-16T21:40:40.861855969Z",
+  "updated_at": "2026-12-16T21:40:40.970481167Z"
+}

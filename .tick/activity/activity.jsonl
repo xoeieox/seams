@@ -10,3 +10,7 @@
 {"ts":"2026-12-16T18:23:38.780632237Z","tick":"1r8","action":"awaiting","actor":"lab@openclaw.local","epic":"04c","data":{"awaiting":"review","title":"Review: ledger-key gate PR (webhook reviewer + adjudication)"}}
 {"ts":"2026-12-16T18:23:40.53443531Z","tick":"1r8","action":"note","actor":"lab@openclaw.local","epic":"04c","data":{"note":"\n2026-12-16 18:23 - Work complete, awaiting review","title":"Review: ledger-key gate PR (webhook reviewer + adjudication)"}}
 {"ts":"2026-12-16T18:23:41.325138802Z","tick":"1r8","action":"close","actor":"lab@openclaw.local","epic":"04c","data":{"title":"Review: ledger-key gate PR (webhook reviewer + adjudication)"}}
+{"ts":"2026-12-16T21:40:40.840927832Z","tick":"vsm","action":"create","actor":"conductor@glass.simplelogin.com","data":{"priority":2,"title":"seams-dual-anchor-v0: dual-anchor identity (cold root / hot anchors / leaf keys)","type":"epic"}}
+{"ts":"2026-12-16T21:40:40.848304866Z","tick":"tuv","action":"create","actor":"conductor@glass.simplelogin.com","data":{"priority":2,"title":"light-review: seams-dual-anchor-v0 spec light pass","type":"task"}}
+{"ts":"2026-12-16T21:40:40.854759144Z","tick":"k2r","action":"create","actor":"conductor@glass.simplelogin.com","data":{"priority":2,"title":"work: implement bin/anchor_pair.py per seams-dual-anchor-v0","type":"task"}}
+{"ts":"2026-12-16T21:40:40.861960298Z","tick":"jn3","action":"create","actor":"conductor@glass.simplelogin.com","data":{"priority":2,"title":"review: dual-anchor PR review","type":"task"}}
