@@ -195,7 +195,8 @@ class H(BaseHTTPRequestHandler):
         # Ledger-key gate (epic 04c, design note order): shape -> ledger membership
         # -> signature-over-request, BEFORE bucket/queue admission (F2 ordering).
         # Hard block on ledger failure (no fail-forward, 11-30 council ruling).
-        verdict = lg.gate(body, STATE["ledger"])
+        link = {}
+        verdict = lg.gate(body, STATE["ledger"], linkage_out=link)
         if verdict:
             return self._send(verdict[0], verdict[1])
         q = body.get("question", "")
@@ -227,6 +228,14 @@ class H(BaseHTTPRequestHandler):
             payload = slot.get(timeout=SYNTH_TIMEOUT + ATTEST_WAIT)
         except queue.Empty:
             return self._send(504, {"error": "reply_timeout"})
+        if link.get("degraded"):
+            payload["degraded"] = True
+        if link.get("link_health"):
+            payload["link_health"] = link["link_health"]
+        if link.get("cold_ttd") is not None:
+            payload["cold_ttd"] = link["cold_ttd"]   # ruling 3: gate-side time-to-dead
+        if link.get("terminal"):
+            payload["terminal"] = True   # L3: compound cold+hot loss surfaced at HTTP
         self._send(200, payload)
 
     def do_deposit(self):

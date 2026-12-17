@@ -14,3 +14,6 @@
 {"ts":"2026-12-16T21:40:40.848304866Z","tick":"tuv","action":"create","actor":"conductor@glass.simplelogin.com","data":{"priority":2,"title":"light-review: seams-dual-anchor-v0 spec light pass","type":"task"}}
 {"ts":"2026-12-16T21:40:40.854759144Z","tick":"k2r","action":"create","actor":"conductor@glass.simplelogin.com","data":{"priority":2,"title":"work: implement bin/anchor_pair.py per seams-dual-anchor-v0","type":"task"}}
 {"ts":"2026-12-16T21:40:40.861960298Z","tick":"jn3","action":"create","actor":"conductor@glass.simplelogin.com","data":{"priority":2,"title":"review: dual-anchor PR review","type":"task"}}
+{"ts":"2026-12-16T21:42:56.928831504Z","tick":"tuv","action":"awaiting","actor":"conductor@glass.simplelogin.com","data":{"awaiting":"review","title":"light-review: seams-dual-anchor-v0 spec light pass"}}
+{"ts":"2026-12-16T21:42:56.933333985Z","tick":"tuv","action":"close","actor":"conductor@glass.simplelogin.com","data":{"title":"light-review: seams-dual-anchor-v0 spec light pass"}}
+{"ts": "2026-12-16T21:47:24.686408Z", "tick": "k2r", "action": "start", "actor": "conductor@glass.simplelogin.com", "data": {"title": "work: implement bin/anchor_pair.py per seams-dual-anchor-v0", "note": "anchor_pair.py + test_anchor_pair.py + gate linkage fold landed; battery 33 green"}}
