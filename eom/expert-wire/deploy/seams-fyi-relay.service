@@ -6,9 +6,9 @@ After=network-online.target
 
 [Service]
 Type=simple
-User=jellyfish
-WorkingDirectory=/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire
-ExecStart=/usr/bin/python3 bin/seams_fyi_relay.py --db /home/jellyfish/seams-expert/ledger.db --serve
+User=<internal-user>
+WorkingDirectory=/home/<internal-user>/kyma-builds/seams-sign-verb-20261207/eom/expert-wire
+ExecStart=/usr/bin/python3 bin/seams_fyi_relay.py --db /home/<internal-user>/seams-expert/ledger.db --serve
 Environment=SEAMS_FYI_PORT=18084
 MemoryMax=256M
 CPUMax=30%

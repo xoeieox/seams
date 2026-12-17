@@ -46,7 +46,7 @@ TRUST_BASE = 5                     # recorded trust cost per identity (C2 trust 
 M = 8                              # leaves-per-anchor cap
 K_MIN, K_MAX = 3, 5                # quorum size
 SEAL_ENC = "x25519-xsalsa20-poly1305"
-COLD_PIN = "/home/jellyfish/seams-expert/cold-root-pin.json"   # ops seat k1p installs
+COLD_PIN = "/home/<internal-user>/seams-expert/cold-root-pin.json"   # ops seat k1p installs
 # Ruling 4 (lattice): signer-eligibility matrix per edge. One row per kind; the write
 # path enforces it. One death path per entity: key_revocation is the only tombstone.
 SIGNER_MATRIX = {

@@ -67,8 +67,8 @@
       "id": "wv-04",
       "name": "quarantine honesty: 503 log_integrity / QUARANTINED hello -> quarantined board, never silent stale",
       "mode": "offline",
-      "corpus": "fixtures/quarantine-503.json",
-      "also": { "corpus": "fixtures/corpus-clean.json", "hello": "fixtures/quarantine-hello.json" },
+      "corpus": "fixtures/integrity-503.json",
+      "also": { "corpus": "fixtures/corpus-clean.json", "hello": "fixtures/hello-held.json" },
       "expect": {
         "board_state": "quarantined",
         "html_contains": ["QUARANTINED", "refuses to render", "stale cached log"],

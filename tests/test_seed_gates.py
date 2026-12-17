@@ -84,17 +84,17 @@ DOCS_ARCHIVE_EXEMPT = {
 }
 
 SPEC_PINNED_FILES = {
-    "spec/WIRE-V0.md": "b93f10b1a7bdd26bac4dd58cc6ec9a70d5baa2eacfeec1f8b00881dad71ab5a1",
+    "spec/WIRE-V0.md": "2b6b5b0228d7c177578c68a91233ec24719ef09d597bfd3f0a2374e35f080df3",
     "spec/WIRE-CLAIMS-DRAFT.md": "6acd927324418a9ae650682e382521d4943caa2a9c0adf65cb4b9b18334f0305",  # public-candidate scrub 2026-10-19
     "kit/vectors/character_layers.json": "5098bd9c682d4f3d15c989f585810408d02af8c901226e0019d7b73cd647c5d6",
     "kit/vectors/check_use.json": "4a219fdd181ac1a33d87dcdb28cdaf9677cd761e7b17ed174824c1b1a55fbce5",
-    "kit/vectors/deep_splits.json": "090bbe00570d0fb92f79531d6beb6f27f6b42f7cb82eba00f4cce812790e917f",
+    "kit/vectors/deep_splits.json": "7b4762a85e2a0d9105e40605b84725aa3a38ebcd844dc0a7b7f44f5d0bc73dac",
     "kit/vectors/emit.json": "fe94ba22880d8cf81e14fda8936d7530c8fc0ceca6278b2dff1fbd1f41653edc",
     "kit/vectors/hardening.json": "6942430f349254849067f55c2d39f8397c6bfa1305c812c0733e237c85f267c4",
-    "kit/vectors/payments.json": "08c0945623a3f21946851d3fdfc69c46d29fab745fb19f829f0e7f7182f4f2ab",
+    "kit/vectors/payments.json": "439bb4ef71b3e4570f1d5983c17cd2515225f680832bc77e0fa91a75adeb1679",
     "kit/vectors/scene_tags.json": "db6589da421395d6da03319eb685ebf759740e41652de89bc958b390f6c7259f",
     "kit/vectors/suggested.json": "f7685cee7ed45e46161e4b4545aa391c8cee0e4e430135caf1bc5ef72cc12f6c",
-    "kit/vectors/weaver.json": "199ef88647258bfe1602b773f0feebd199cde8249c33df9f96e3a3c4025b0730",
+    "kit/vectors/weaver.json": "5fa46c323b5d8d9a8d1faf78cdf0b42ed36c15d1fb81f3ccf0d546b474f710da",
     "kit/vectors/MANIFEST.sha256": "fc52131f799a8ec0ab689bf4a48aefb7b98713343604bc85dc5f92e430c7d999",
     "kit/battle.py": "c813c45a3c4d06c0298d599765ddba8dbdea58cbc857ae9042aaa725da7c1561",
     "kit/oracles.py": "48cd9c4658f2629076d7f357aafcf14bcfc6377ac7cff696c4bd9e19848a0a41",
@@ -102,10 +102,10 @@ SPEC_PINNED_FILES = {
     "kit/bootstrap.sh": "e59eef717f3de568b738653ab555f2be52772b040b4eb135d4e3089a09fc0f63",
     "kit/config.example.env": "e05fa5eac0b951744c9d63b5fa555b91eef9e893d56a080c749c0a26cf84a851",
     "kit/README.md": "65dad25d79bebd4f651e101fdebbaa62d1aeb8cca782bfaf4290f72975923e8c",
-    "kit/briefs/attacker.md": "aa8bbc698c58d6a09f66605e013fcccfeacbfcd9ebab37ec161cdc34ca7d4ba2",
+    "kit/briefs/attacker.md": "dc0b755c52a729d063cbad0c8b6ba2388379b413cd33efbb4f2bd85400fdbbbd",
     "kit/briefs/foci.json": "13ed24c8b30c06625e91246e9489716b4cd8d6148c6a5f3086eae5d2b2ae9bb3",
     "kit/findings/TEMPLATE.md": "89a6d1d7686ee208dab092c154b0f43b1c10f19520cb58320d281bed81711f32",
-    "kit/stub/seams_stub.py": "0f2d59f1ce27ebf36299cad321d76eeb5ad42d49b79353d2bce368bfb549bbda",
+    "kit/stub/seams_stub.py": "3b186a79a79fade541553f1ddc85b8e9048385b6da6d0a5caa59b59c3ce7056c",
     "docs/archive/00-README.md": "f51b27a4042c4a345af85320782d658da85e7553eb1776fc6b8774a906e3de39",  # closing-pass scrub 2026-10-19
 }
 

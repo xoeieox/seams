@@ -1,8 +1,8 @@
 # eom/expert-wire - Seams Expert Wire v0
 
-Epic `ptw`. Spec: `/home/jellyfish/openclaw-workspace/seams-memdb-unification-2026-12-14/SPEC-wire.md`
+Epic `ptw`. Spec: `/home/<internal-user>/openclaw-workspace/seams-memdb-unification-2026-12-14/SPEC-wire.md`
 (build order §12, placement/go-live §11). Rides the write-path leg
-(`/home/jellyfish/kyma-builds/seams-writepath`, T1-T10) and the bundled ceremony path
+(`/home/<internal-user>/kyma-builds/seams-writepath`, T1-T10) and the bundled ceremony path
 (`decision/seams-wire-ceremony-d1-d3-confirmed-2026-12-14`).
 
 ## Components

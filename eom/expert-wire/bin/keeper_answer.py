@@ -12,7 +12,7 @@ BRIX (§4.2); this module returns the artifact text + citations, never the home 
 import hashlib, json, os, re, shlex, subprocess, sys
 
 # Reader wiring fix (red team 2026-12-14): the face runs ON BRIX under systemd, where the
-# GW-side `ssh jellyfish@100.100.52.102` subprocess dies with OSError Bad file descriptor -
+# GW-side `ssh <internal-user>@<internal-host>` subprocess dies with OSError Bad file descriptor -
 # every ask returned absent and the red team measured silence, not the boundary.
 # EXPERT_WIRE_DB_ACCESS = local|ssh (DEFAULT ssh, preserves GW dogfood behavior exactly):
 # local mode reads mem.db and greps the vault in-process on the host where the face runs.
@@ -29,7 +29,7 @@ def _mem_db_path():
 
 
 def _vault_path():
-    return os.environ.get("EXPERT_WIRE_VAULT", "/data/git/inertia-vault-working")
+    return os.environ.get("EXPERT_WIRE_VAULT", "<canonical-git-root>/inertia-vault-working")
 
 
 def fts_query(question, max_tokens=8):
@@ -52,7 +52,7 @@ _SAN_RE = re.compile(
     r"(?:ws|wss|http|https)://[^\s\]\)]+"                    # ws/wss/http(s) endpoints
     r"|\b[A-Za-z0-9][A-Za-z0-9._-]*:\d{2,5}\b"               # bare host:port
     r"|\b\d{1,3}(?:\.\d{1,3}){3}\b"                          # IPv4 addresses
-    r"|/(?:data|srv|home/jellyfish)(?:/[A-Za-z0-9._-]+)*"    # internal mount paths
+    r"|/(?:data|srv|home/<internal-user>)(?:/[A-Za-z0-9._-]+)*"    # internal mount paths
     r"|\b(?:token auth|auth token|api[_ -]?key|apikey|bearer token|password)\b"
     r"|\b(?:claude|gpt|gemini|llama|qwen|mistral|basalt|inkling)[-a-z0-9.]*\b",  # model refs
     re.IGNORECASE)
@@ -112,7 +112,7 @@ def mem_fts(query, limit=5):
     if _db_access() == "local":
         cmd = ["sqlite3", _mem_db_path()]
     else:
-        cmd = ["ssh", "jellyfish@100.100.52.102",
+        cmd = ["ssh", "<internal-user>@<internal-host>",
                f"sqlite3 {shlex.quote(_mem_db_path())}"]
     try:
         out = subprocess.run(cmd, input=sql, capture_output=True, text=True,
@@ -152,7 +152,7 @@ def vault_grep(term, limit=3):
     remote = (f"grep -ril {shlex.quote(term)} {shlex.quote(_vault_path())} "
               f"2>/dev/null | head -{limit}")
     try:
-        out = subprocess.run(["ssh", "jellyfish@100.100.52.102", remote],
+        out = subprocess.run(["ssh", "<internal-user>@<internal-host>", remote],
                              capture_output=True, text=True, timeout=20).stdout
     except Exception:
         return []

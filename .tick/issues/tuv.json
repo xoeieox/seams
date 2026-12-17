@@ -1,7 +1,7 @@
 {
   "id": "tuv",
   "title": "light-review: seams-dual-anchor-v0 spec light pass",
-  "description": "Light adversarial pass on the dual-anchor spec before the work leg. Spec: /room/planning/specs/seams-dual-anchor-v0.md. Many-eyes pre-gate panel + spec-review gate already ran; this leg is the ticks-chain light-review convention. Report only spec-text defects that would misdirect the work leg.",
+  "description": "Light adversarial pass on the dual-anchor spec before the work leg. Spec: <canonical-room>/planning/specs/seams-dual-anchor-v0.md. Many-eyes pre-gate panel + spec-review gate already ran; this leg is the ticks-chain light-review convention. Report only spec-text defects that would misdirect the work leg.",
   "status": "closed",
   "priority": 2,
   "type": "task",

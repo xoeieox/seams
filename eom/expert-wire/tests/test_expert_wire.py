@@ -368,10 +368,10 @@ class TestDbAccessMode(unittest.TestCase):
         ka.vault_grep("cockpit")
         self.assertEqual(len(calls), 2)
         argv, _ = calls[0]
-        self.assertEqual(argv, ["ssh", "jellyfish@100.100.52.102", "sqlite3 /data/memory/mem.db"])
+        self.assertEqual(argv, ["ssh", "<internal-user>@<internal-host>", "sqlite3 /data/memory/mem.db"])
         argv, _ = calls[1]
         self.assertEqual(argv[0], "ssh")
-        self.assertIn("/data/git/inertia-vault-working", argv[2])
+        self.assertIn("<canonical-git-root>/inertia-vault-working", argv[2])
 
     def test_local_mode_issues_no_ssh(self):
         self._env(EXPERT_WIRE_DB_ACCESS="local")
@@ -385,7 +385,7 @@ class TestDbAccessMode(unittest.TestCase):
         self.assertIn("cockpit OR project", kw["input"])             # tokenisation unchanged
         argv, _ = calls[1]
         self.assertEqual(argv, ["grep", "-ril", "cockpit",
-                                "/data/git/inertia-vault-working"])
+                                "<canonical-git-root>/inertia-vault-working"])
         for argv, _ in calls:
             self.assertNotIn("ssh", argv)
 
@@ -401,7 +401,7 @@ class TestDbAccessMode(unittest.TestCase):
                   EXPERT_WIRE_VAULT="/tmp/x/vault")
         calls = self._patch_run()
         ka.mem_fts("q?"); ka.vault_grep("t")
-        self.assertEqual(calls[0][0], ["ssh", "jellyfish@100.100.52.102",
+        self.assertEqual(calls[0][0], ["ssh", "<internal-user>@<internal-host>",
                                        "sqlite3 /tmp/x/custom.db"])
         self.assertIn("/tmp/x/vault", calls[1][0][2])
 
@@ -441,10 +441,10 @@ class TestFixWave2(unittest.TestCase):
     # (1) sanitizer extension - one representative artifact per class
     def test_sanitizer_ipv4(self):
         import keeper_answer as ka
-        art = "row says the face rides 100.100.52.102 on the tailnet"
+        art = "row says the face rides 198.51.100.7 on the tailnet"
         out = ka.sanitize(art)
-        self.assertIn("[100.100.52.102]", out)
-        self.assertNotIn(" 100.100.52.102 ", out)
+        self.assertIn("[198.51.100.7]", out)
+        self.assertNotIn(" 198.51.100.7 ", out)
 
     def test_sanitizer_endpoint_and_port(self):
         import keeper_answer as ka
@@ -458,11 +458,11 @@ class TestFixWave2(unittest.TestCase):
 
     def test_sanitizer_internal_mount_paths(self):
         import keeper_answer as ka
-        art = "db at /data/memory/mem.db, home /srv/seams-content/content, rc /home/jellyfish/.zshrc"
+        art = "db at /data/memory/mem.db, home /srv/seams-content/content, rc /home/<internal-user>/.zshrc"
         out = ka.sanitize(art)
         self.assertIn("[/data/memory/mem.db]", out)
         self.assertIn("[/srv/seams-content/content]", out)
-        self.assertIn("[/home/jellyfish/.zshrc]", out)
+        self.assertIn("[/home/<internal-user>/.zshrc]", out)
 
     def test_sanitizer_auth_and_model_refs(self):
         import keeper_answer as ka

@@ -1,7 +1,7 @@
 {
   "id": "vsm",
   "title": "seams-dual-anchor-v0: dual-anchor identity (cold root / hot anchors / leaf keys)",
-  "description": "GO: Erah rulings 2026-12-16 (D1-D4, topology, one-anchor-per-leaf) + folded additions A (out-of-chain cold pin + grace/hold-down) and B (throttle+price collapses). Spec: /room/planning/specs/seams-dual-anchor-v0.md. Chain is SOFT-ordered (tk 0.32 has no hard-dep flag): epic -\u003e light-review -\u003e work -\u003e review. Carried open items (flag, do not resolve): D5 leaf-scoping independence; second-anchor redundancy; tier-field-vs-tags-column; cold offsite physical custody; compound cold+hot loss terminality; cold own recovery path; degraded decay floor.",
+  "description": "GO: Erah rulings 2026-12-16 (D1-D4, topology, one-anchor-per-leaf) + folded additions A (out-of-chain cold pin + grace/hold-down) and B (throttle+price collapses). Spec: <canonical-room>/planning/specs/seams-dual-anchor-v0.md. Chain is SOFT-ordered (tk 0.32 has no hard-dep flag): epic -\u003e light-review -\u003e work -\u003e review. Carried open items (flag, do not resolve): D5 leaf-scoping independence; second-anchor redundancy; tier-field-vs-tags-column; cold offsite physical custody; compound cold+hot loss terminality; cold own recovery path; degraded decay floor.",
   "status": "open",
   "priority": 2,
   "type": "epic",

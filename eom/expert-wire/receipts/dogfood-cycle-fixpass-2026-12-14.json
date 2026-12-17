@@ -36,7 +36,7 @@
  ],
  "answer_artifact": {
   "home": "/srv/seams-content/content (BRIX, keeper custody)",
-  "local_copy": "/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/answers/77eebb2c6f7e09ce1bea310cd49e754bd919c78cc975946ffae0d0b1b2d6bfdf.md",
+  "local_copy": "/home/<internal-user>/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/answers/77eebb2c6f7e09ce1bea310cd49e754bd919c78cc975946ffae0d0b1b2d6bfdf.md",
   "sha256": "77eebb2c6f7e09ce1bea310cd49e754bd919c78cc975946ffae0d0b1b2d6bfdf"
  },
  "attest_row_v1": {
@@ -83,7 +83,7 @@
  },
  "view_parity": {
   "name": "seams-fyi-view",
-  "derived_from": "/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/ledger.db",
+  "derived_from": "/home/<internal-user>/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/ledger.db",
   "view_rows": 2,
   "resolved_projection_rows": 2,
   "source_attest_rows": 5,
@@ -128,7 +128,7 @@
  },
  "view_parity_final": {
   "name": "seams-fyi-view",
-  "derived_from": "/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/ledger.db",
+  "derived_from": "/home/<internal-user>/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/ledger.db",
   "view_rows": 2,
   "resolved_projection_rows": 2,
   "source_attest_rows": 6,

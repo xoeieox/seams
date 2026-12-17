@@ -31,7 +31,7 @@
  ],
  "answer_artifact": {
   "home": "/srv/seams-content/content (BRIX, keeper custody)",
-  "local_copy": "/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/answers/e53915c260ae78ec8087a36505ded650519df38cf34cd3b1ba9d7a485aea5d7e.md",
+  "local_copy": "/home/<internal-user>/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/answers/e53915c260ae78ec8087a36505ded650519df38cf34cd3b1ba9d7a485aea5d7e.md",
   "sha256": "e53915c260ae78ec8087a36505ded650519df38cf34cd3b1ba9d7a485aea5d7e"
  },
  "attest_row_v1": {
@@ -75,7 +75,7 @@
  },
  "view_parity": {
   "name": "seams-fyi-view",
-  "derived_from": "/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/ledger.db",
+  "derived_from": "/home/<internal-user>/kyma-builds/seams-sign-verb-20261207/eom/expert-wire/bin/../dogfood/ledger.db",
   "view_rows": 1,
   "source_attest_rows": 1,
   "view_sha": "178a0fe6d0e52e0ec2a52c8872dcf735a82257303b60fef6438c75fc556d9a08",

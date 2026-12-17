@@ -1,7 +1,7 @@
 {
   "id": "k2r",
   "title": "work: implement bin/anchor_pair.py per seams-dual-anchor-v0",
-  "description": "Implement the dual-anchor row kinds + CLI per spec /room/planning/specs/seams-dual-anchor-v0.md. Build envelope: ~240-260 LOC, 9-10 tests, battery 23->32-33, zero migration; degraded DERIVED not stored; assurance_tier additive optional; one-anchor-per-leaf at write time; cold seeded before first hot. Minimum-viable-first: row kinds + write-time invariants + gate third state first, then recovery (promote/quorum/collapse/migration) and act-invalidation. Flag open items in the PR body, do not resolve them.",
+  "description": "Implement the dual-anchor row kinds + CLI per spec <canonical-room>/planning/specs/seams-dual-anchor-v0.md. Build envelope: ~240-260 LOC, 9-10 tests, battery 23->32-33, zero migration; degraded DERIVED not stored; assurance_tier additive optional; one-anchor-per-leaf at write time; cold seeded before first hot. Minimum-viable-first: row kinds + write-time invariants + gate third state first, then recovery (promote/quorum/collapse/migration) and act-invalidation. Flag open items in the PR body, do not resolve them.",
   "status": "in_progress",
   "priority": 2,
   "type": "task",

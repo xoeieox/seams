@@ -6,12 +6,12 @@ After=network-online.target
 
 [Service]
 Type=simple
-User=jellyfish
-WorkingDirectory=/home/jellyfish/kyma-builds/seams-sign-verb-20261207/eom/expert-wire
+User=<internal-user>
+WorkingDirectory=/home/<internal-user>/kyma-builds/seams-sign-verb-20261207/eom/expert-wire
 ExecStart=/usr/bin/python3 bin/reach_server.py
 Environment=EXPERT_WIRE_PORT=18083
-Environment=EXPERT_WIRE_LEDGER=/home/jellyfish/seams-expert/ledger.db
-Environment=EXPERT_WIRE_KEY=/home/jellyfish/seams-expert/keys/expert-ed25519.pem
+Environment=EXPERT_WIRE_LEDGER=/home/<internal-user>/seams-expert/ledger.db
+Environment=EXPERT_WIRE_KEY=/home/<internal-user>/seams-expert/keys/expert-ed25519.pem
 MemoryMax=512M
 CPUMax=50%
 TasksMax=64

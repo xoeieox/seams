@@ -8,7 +8,7 @@ key + registry leg that rides it.
 
 Acts (all against the live node-one plane unless --dry-run):
   1. ed25519 keygen for the expert face (keeper, no persona). Private key lands on BRIX under
-     jellyfish, mode 600, never mirrored to GW, never in a repo (§11.3).
+     <internal-user>, mode 600, never mirrored to GW, never in a repo (§11.3).
   2. pubkey registered on the node-one registry under a name: a signed self-deposit via
      POST /api/ingest (the registry records node keys + names on first seen, verified).
   3. fingerprint pinned: the repo-side pin file config/expert-key-pin.json carries the node_key
