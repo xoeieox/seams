@@ -225,6 +225,29 @@ class TestAnswerStates(unittest.TestCase):
         self.assertEqual(rs.answer_state_of({"timeout": True, "absent": True}), "timeout")
         self.assertEqual(rs.answer_state_of({"absent": False}), "answered")
 
+    def test_root_door_self_explanation(self):
+        # Round-out 2026-12-16: the URL should teach. Root serves the door
+        # self-explanation (200, html, names what Seams is and how to interact);
+        # unknown paths keep the 404 JSON surface.
+        import reach_server as rs, threading, urllib.error, urllib.request
+        srv = rs.ThreadingHTTPServer(("127.0.0.1", 0), rs.H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        r = urllib.request.urlopen(base + "/", timeout=5)
+        body = r.read().decode()
+        self.assertEqual(r.status, 200)
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        for phrase in ("Seams", "verifiable corpus", "estate seat (corpus-trust/attestation lane)",
+                       "/api/deposit", "/api/ask", "/api/ask-notice", "relay.seams.fyi",
+                       "attested evidence, not opinions"):
+            self.assertIn(phrase, body)
+        try:
+            urllib.request.urlopen(base + "/nope", timeout=5)
+            self.fail("expected 404 on unknown path")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 404)
+
     def test_queue_consumer_exists_and_fills_slot(self):
         # PR #15 round-2 fix: _q must have a consumer that drains it and fills the
         # per-request slot (previously nothing consumed _q -> 504s and queue-full 503s).

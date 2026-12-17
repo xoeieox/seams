@@ -157,6 +157,40 @@ def append_attest(ans, opt_out, seat=None):
         return {"ok": False, "error": r.stderr.strip()[:200]}
 
 
+# Root door self-explanation (round-out 2026-12-16): the URL should teach. Plain
+# language, honesty floor and opinionless posture intact - no persona, no claims
+# beyond what the wire does. Static surface; touches no gate, no row, no state.
+DOOR = """<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seams Expert - the door</title>
+<style>body{font-family:monospace;max-width:44em;margin:2em auto;padding:0 1em;line-height:1.5}
+h1{font-size:1.2em}code{background:#eee;padding:0 .3em}</style></head>
+<body>
+<h1>Seams Expert - the door</h1>
+<p>This is the expert face of Seams. Seams is a verifiable corpus: the estate's keeper
+answers questions from the corpus, and every answer is appended as a signed row in an
+append-only ledger anyone can recompute.</p>
+<p>Who answers: the keeper - an estate seat (corpus-trust/attestation lane), not a
+person. Answers are attested evidence, not opinions. Spoken by keeper / vouched by
+owner-key.</p>
+<p>How to interact:</p>
+<ol>
+<li>Deposit a key: <code>POST /api/deposit</code> with a self-signed payload - proof of
+possession; membership doubles as consent to be contacted.</li>
+<li>Ask: <code>POST /api/ask</code> with a signed request and a question; the reply and
+its attest row come back on the same connection.</li>
+<li>Notice: <code>GET /api/ask-notice</code> - every ask appends an attest row;
+visibility defaults less-public; zero-cost opt-out.</li>
+<li>Read-only public view: <code>relay.seams.fyi</code>.</li>
+</ol>
+<p>Honesty floor: binding-unproven is surfaced in the feed; withheld rows are
+consent-withheld only. Abuse posture: per-IP token bucket, 4KB body cap, bounded
+queue with 503-on-full.</p>
+</body></html>
+"""
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -169,7 +203,17 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def _send_html(self, code, text):
+        b = text.encode()
+        self.send_response(code)
+        self.send_header("content-type", "text/html; charset=utf-8")
+        self.send_header("content-length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
     def do_GET(self):
+        if self.path == "/":
+            return self._send_html(200, DOOR)
         if self.path == "/api/ask-notice":
             self._send(200, {"notice": "every ask appends an attest row; visibility defaults "
                            "less-public; zero-cost opt-out (projection-excluded: the row still "
