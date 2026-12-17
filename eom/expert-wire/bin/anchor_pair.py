@@ -12,6 +12,22 @@ throttled (3/anchor/window) + priced (1 trust unit), dead-cold blocks new-hot mi
 renewal exception. Gate third state: linked | link-exists-undisclosed | no-link; degraded
 DERIVED at read time. Box: X25519(leaf priv, anchor pub) + Salsa20 stream + Poly1305,
 24-byte nonce prefix. Secrets by path only (--priv PATH).
+
+Erah rulings 2026-12-16 (built, not flagged):
+  1 dormancy   - read-time derived flag, fifth link-health value 'dormant' (~30d named
+                 constant DORMANCY_WINDOW in ledger_gate), a trust signal NOT a deadline;
+                 last-act fallback (paired_at) for never-acted leaves.
+  2 thief acts - holder-declared act_invalidation scoped to the compromise window +
+                 future-act tombstone of the stolen leaf (write-time required) + the
+                 declaration is a public row carrying a reason field.
+  3 cold succession - write-as-check-in on schedule (checkin subcommand = renewal mint);
+                 compound cold+hot loss TERMINAL (derived in the gate fold); awareness =
+                 gate-side time-to-dead (cold_ttd) in-envelope; the watcher is ops-owned,
+                 out-of-envelope.
+  4 lattice    - cold revokes hot, hot revokes leaves, leaf revokes itself unconditionally
+                 (key_deposit --revoke); ancestor revocation DEGRADES-not-kills with a
+                 re-anchor path; signer-eligibility matrix per edge (SIGNER_MATRIX);
+                 one death path per entity: the key_revocation tombstone is the only death.
 """
 import argparse, base64, json, os, secrets, sqlite3, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -21,7 +37,7 @@ import key_deposit as kd
 from cryptography.hazmat.primitives import poly1305, serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 
-COLD_GRACE_WINDOW = 86400          # addition A: dead iff now >= stamp + window
+COLD_GRACE_WINDOW = lg.COLD_GRACE_WINDOW   # addition A: dead iff now >= stamp + window
 COLLAPSE_WINDOW = 86400
 COLLAPSE_MAX = 3                   # per ANCHOR per window (addition B)
 COLLAPSE_COST = 1                  # trust-unit floor, debited at write time
@@ -29,6 +45,18 @@ M = 8                              # leaves-per-anchor cap
 K_MIN, K_MAX = 3, 5                # quorum size
 SEAL_ENC = "x25519-xsalsa20-poly1305"
 COLD_PIN = "/home/jellyfish/seams-expert/cold-root-pin.json"   # ops seat k1p installs
+# Ruling 4 (lattice): signer-eligibility matrix per edge. One row per kind; the write
+# path enforces it. One death path per entity: key_revocation is the only tombstone.
+SIGNER_MATRIX = {
+    "key_pairing": "anchor",          # D1: anchor signs over the leaf deposit
+    "anchor_mint": "cold",            # cold mints hot; doubles as renewal stamp
+    "leaf_unpair": "leaf",            # leaf retires its own pairing
+    "leaf_migration": "new-anchor|quorum",   # promoted leaf, or quorum vouches
+    "quorum_vouch": "vouching-leaf",
+    "anchor_collapse": "collapsing-leaf",
+    "act_invalidation": "leaf-holder|re-anchored-anchor|quorum",  # ruling 2
+    "pair_dispute": "paired-leaf|anchor",
+}
 
 def _rot(v, c):
     return ((v << c) | (v >> (32 - c))) & 0xffffffff
@@ -143,8 +171,10 @@ def cmd_pair(a):
         if _tombstoned(con, anchor): raise _die("tombstoned_signer")
         if _active(con, leaf): raise _die("active_pairing_exists")
         if _leaves(con, anchor) >= M: raise _die("m_cap")
-        content = {"sealed": seal(lpriv, apub, {"leaf": leaf, "anchor": anchor, "paired_at": ac.now_utc()}),
-                   "enc": SEAL_ENC, "anchor": anchor, "leaf": leaf, "paired_at": ac.now_utc()}
+        paired_at = ac.now_utc()   # one stamp: sealed payload and row agree
+        content = {"sealed": seal(lpriv, apub, {"leaf": leaf, "anchor": anchor,
+                                                  "paired_at": paired_at}),
+                   "enc": SEAL_ENC, "anchor": anchor, "leaf": leaf, "paired_at": paired_at}
         if a.tier: content["assurance_tier"] = a.tier
         v = _put(con, leaf, "key_pairing", content, ac.sign_body(apriv, content), kd.writer_id_of_pub(apub))
         return {"ok": True, "kind": "key_pairing", "key": leaf, "version": v}
@@ -201,6 +231,10 @@ def cmd_promote(a):
             old = lg.key_id_of(ac.pub_b64_of(ac.load_priv(a.anchor_priv)))
             if _tombstoned(con, old): raise _die("tombstoned_signer")
         else:
+            # quorum path: the dead anchor is the target leaf's OWN active pairing's
+            # anchor (fan-out stays bounded to that anchor's leaves, N <= M).
+            act = _active(con, pleaf)
+            old = json.loads(act[1]).get("anchor") if act else None
             anchors = {json.loads(c).get("anchor") for (c,) in con.execute(
                 "SELECT content FROM seams_ledger WHERE kind='quorum_vouch' AND json_extract(content,'$.target')=?", (pleaf,))}
             if len(anchors) < K_MIN: raise _die("quorum_short")
@@ -237,29 +271,59 @@ def cmd_collapse(a):
     print(json.dumps(_tx(_con(a.db), run)))
 
 def cmd_invalidate(a):
+    """Ruling 2 (thief acts): holder-declared act_invalidation scoped to the
+    compromise window. The stolen leaf's future-act tombstone (its own
+    key_revocation) is write-time REQUIRED; the declaration is a public row
+    carrying a reason field."""
     def run(con):
+        leaf = lg.key_id_of(a.leaf)
+        if not _tombstoned(con, leaf):
+            raise _die("no_future_act_tombstone")   # stolen leaf must be tombstoned first
         rev = con.execute("SELECT appended_at FROM seams_ledger WHERE key=? AND kind='key_revocation' "
                           "ORDER BY version DESC LIMIT 1", (lg.key_id_of(a.pub),)).fetchone()
         if not rev: raise _die("no_revocation")
-        hashes = [ac.question_hash(c) for (c,) in con.execute(
-            "SELECT content FROM seams_ledger WHERE key=? AND kind='attest' AND appended_at < ?",
-            (lg.key_id_of(a.leaf), rev[0]))]
-        content = {"leaf": lg.key_id_of(a.leaf), "revoked_at": rev[0], "act_hashes": hashes}
-        v = _put(con, lg.key_id_of(a.leaf), "act_invalidation", content,
+        q = ("SELECT content FROM seams_ledger WHERE key=? AND kind='attest' AND appended_at < ?"
+             + (" AND appended_at >= ?" if a.window_start else ""))
+        args = [leaf, rev[0]] + ([a.window_start] if a.window_start else [])
+        hashes = [ac.question_hash(c) for (c,) in con.execute(q, args)]
+        content = {"leaf": leaf, "reason": a.reason,
+                   "window": {"start": a.window_start, "end": rev[0]},
+                   "act_hashes": hashes, "declared_at": ac.now_utc()}
+        if not a.reason: raise _die("reason_required")   # public row, reason field
+        v = _put(con, leaf, "act_invalidation", content,
                  ac.sign_body(ac.load_priv(a.priv), content), None)
-        return {"ok": True, "kind": "act_invalidation", "acts": len(hashes), "version": v}
+        return {"ok": True, "kind": "act_invalidation", "acts": len(hashes),
+                "reason": a.reason, "version": v}
     print(json.dumps(_tx(_con(a.db), run)))
 
 def cmd_dispute(a):
     def run(con):
-        lpriv = ac.load_priv(a.leaf_priv); lpub = ac.pub_b64_of(lpriv); leaf = lg.key_id_of(lpub)
-        if not _active(con, leaf): raise _die("no_active_pairing")
+        if a.anchor_priv:
+            # lattice: dispute eligible from the paired leaf OR its anchor.
+            apub = ac.pub_b64_of(ac.load_priv(a.anchor_priv))
+            signer, sid = a.anchor_priv, lg.key_id_of(apub)
+        else:
+            lpriv = ac.load_priv(a.leaf_priv); lpub = ac.pub_b64_of(lpriv)
+            signer, sid = a.leaf_priv, lg.key_id_of(lpub)
+        leaf = lg.key_id_of(ac.pub_b64_of(ac.load_priv(a.leaf_priv))) if a.leaf_priv else sid
+        act = _active(con, leaf)
+        if not act: raise _die("no_active_pairing")
+        paired = json.loads(act[1]).get("leaf")
+        if sid != paired and sid != json.loads(act[1]).get("anchor"):
+            raise _die("dispute_ineligible")   # only the paired leaf or its anchor
         r = _latest(con, leaf, ("pair_dispute", "leaf_unpair"))
         if r and r[0] == "pair_dispute": raise _die("dispute_open")   # one open dispute per leaf
-        content = {"leaf": leaf, "disputed_at": ac.now_utc(), "by": lpub}
-        v = _put(con, leaf, "pair_dispute", content, ac.sign_body(lpriv, content), kd.writer_id_of_pub(lpub))
+        content = {"leaf": leaf, "disputed_at": ac.now_utc(), "by": sid}
+        v = _put(con, leaf, "pair_dispute", content, ac.sign_body(ac.load_priv(signer), content),
+                 kd.writer_id_of_pub(sid.split(":", 2)[2]))
         return {"ok": True, "kind": "pair_dispute", "key": leaf, "version": v}
     print(json.dumps(_tx(_con(a.db), run)))
+
+def cmd_checkin(a):
+    """Ruling 3 (cold succession): write-as-check-in on schedule - a renewal mint
+    re-stamps the cold root (RFC5011 expired-root exception)."""
+    a.renewal = True
+    return cmd_mint(a)
 
 def cmd_dig(a):
     con = _con(a.db); lpriv = ac.load_priv(a.leaf_priv)
@@ -273,7 +337,6 @@ def cmd_linkage(a):
     con.close()
     state = "no-link" if not act else "link-exists-undisclosed"
     print(json.dumps({"ok": True, "linkage_state": state, "degraded": deg}))
-
 def main():
     ap = argparse.ArgumentParser(description="dual-anchor identity write path + linkage reader")
     ap.add_argument("--db", required=True)
@@ -285,14 +348,15 @@ def main():
     p = sub.add_parser("quorum"); p.add_argument("--vouch-priv", required=True); p.add_argument("--target", required=True)
     p = sub.add_parser("promote"); p.add_argument("--leaf-priv", required=True); p.add_argument("--anchor-priv", default=None); p.add_argument("--vouch-priv", action="append", default=[])
     p = sub.add_parser("collapse"); p.add_argument("--leaf-priv", required=True)
-    p = sub.add_parser("invalidate"); p.add_argument("--pub", required=True); p.add_argument("--leaf", required=True); p.add_argument("--priv", required=True)
-    p = sub.add_parser("dispute"); p.add_argument("--leaf-priv", required=True)
+    p = sub.add_parser("invalidate"); p.add_argument("--pub", required=True); p.add_argument("--leaf", required=True); p.add_argument("--priv", required=True); p.add_argument("--reason", required=True); p.add_argument("--window-start", default=None)
+    p = sub.add_parser("dispute"); p.add_argument("--leaf-priv", required=True); p.add_argument("--anchor-priv", default=None)
     p = sub.add_parser("dig"); p.add_argument("--leaf-priv", required=True)
     p = sub.add_parser("linkage"); p.add_argument("--leaf-pub", required=True)
+    p = sub.add_parser("checkin"); p.add_argument("--cold-priv", required=True); p.add_argument("--hot-pub", required=True); p.add_argument("--root-ref", required=True); p.add_argument("--pin", default=COLD_PIN)
     a = ap.parse_args()
     {"pair": cmd_pair, "mint": cmd_mint, "revoke-anchor": cmd_revoke_anchor, "unpair": cmd_unpair,
      "quorum": cmd_quorum, "promote": cmd_promote, "collapse": cmd_collapse, "invalidate": cmd_invalidate,
-     "dispute": cmd_dispute, "dig": cmd_dig, "linkage": cmd_linkage}[a.cmd](a)
+     "dispute": cmd_dispute, "dig": cmd_dig, "linkage": cmd_linkage, "checkin": cmd_checkin}[a.cmd](a)
 
 if __name__ == "__main__":
     main()

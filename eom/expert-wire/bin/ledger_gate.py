@@ -52,13 +52,24 @@ REPLAY_CAP = 4096
 # Linkage fold (seams-dual-anchor-v0): gate-log sink for the third-state answer.
 GATE_LOG = os.environ.get("EXPERT_WIRE_GATELOG",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dogfood", "gate-events.jsonl"))
+# Dual-anchor read-time constants (seams-dual-anchor-v0). COLD_GRACE_WINDOW: a cold
+# root is DEAD once now >= last mint stamp + window (RFC5011 hold-down). DORMANCY_WINDOW:
+# Erah ruling 1 - dormancy is a read-time derived trust signal, ~30d, NEVER a deadline.
+# The dormancy WATCHER is ops-owned and out-of-envelope; the gate only derives the flag.
+COLD_GRACE_WINDOW = 86400
+DORMANCY_WINDOW = 30 * 86400
 
 
-def _log_linkage(key, state, degraded):
+def _iso_epoch(iso_ts):
+    return _lease_epoch(iso_ts)
+
+
+def _log_linkage(key, state, degraded, health=None, cold_ttd=None):
     try:
         with open(GATE_LOG, "a") as f:
             f.write(json.dumps({"ts": ac.now_utc(), "event": "linkage", "key": key,
-                                "linkage_state": state, "degraded": degraded}) + "\n")
+                                "linkage_state": state, "degraded": degraded,
+                                "link_health": health, "cold_ttd": cold_ttd}) + "\n")
     except OSError:
         pass
 
@@ -143,7 +154,42 @@ def lookup(db_path, key_id):
                         "SELECT kind FROM seams_ledger WHERE key = ? "
                         "ORDER BY version DESC LIMIT 1", (anchor,)).fetchone()
                     degraded = bool(arow and arow[0] == REVOCATION_KIND)
-                link = {"state": "link-exists-undisclosed", "degraded": degraded, "anchor": anchor}
+                # Erah ruling 1 (dormancy): read-time derived, never stored; a trust
+                # signal, NOT a deadline (the leaf is never refused for being dormant).
+                # Last-act fallback for never-acted leaves: the active pairing's paired_at.
+                last_act = con.execute(
+                    "SELECT MAX(appended_at) FROM seams_ledger "
+                    "WHERE key = ? AND kind = 'attest'", (key_id,)).fetchone()[0]
+                if not last_act:
+                    last_act = json.loads(lrow[1]).get("paired_at")
+                dormant = False
+                if last_act:
+                    try:
+                        dormant = (time.time() - _iso_epoch(last_act)) > DORMANCY_WINDOW
+                    except Exception:
+                        dormant = False
+                # Erah ruling 3 (cold succession): gate-side time-to-dead IN the envelope.
+                # The dormancy/cold watcher is ops-owned, out-of-envelope; the gate only
+                # derives. Compound cold+hot loss (anchor tombstoned AND cold dead) is
+                # TERMINAL: no re-anchor path remains (a dead cold blocks new-hot mints).
+                cold_ttd = None
+                terminal = False
+                if anchor:
+                    mrow = con.execute(
+                        "SELECT content FROM seams_ledger WHERE key = ? "
+                        "AND kind = 'anchor_mint' ORDER BY version DESC LIMIT 1",
+                        (anchor,)).fetchone()
+                    if mrow:
+                        try:
+                            cold_ttd = int(_iso_epoch(json.loads(mrow[0])["minted_at"])
+                                           + COLD_GRACE_WINDOW - time.time())
+                            terminal = degraded and cold_ttd <= 0
+                        except Exception:
+                            cold_ttd = None
+                health = "dormant" if dormant else ("degraded" if degraded else "healthy")
+                link = {"state": "link-exists-undisclosed", "degraded": degraded,
+                        "anchor": anchor, "link_health": health, "cold_ttd": cold_ttd,
+                        "terminal": terminal}
         except sqlite3.Error:
             pass
     except sqlite3.OperationalError as e:
@@ -161,10 +207,10 @@ def lookup(db_path, key_id):
     finally:
         con.close()
     if row is None:
-        return "absent", None, None
+        return "absent", None, link
     kind, content, _version = row
     if kind == REVOCATION_KIND:
-        return "revoked", None, None
+        return "revoked", None, link
     try:
         env = json.loads(content)
     except Exception:
@@ -222,7 +268,8 @@ def gate(body, db_path, now=None, linkage_out=None):
     if link:
         if body.get("disclose_link"):
             link["state"] = "linked"
-        _log_linkage(key, link["state"], link["degraded"])
+        _log_linkage(key, link["state"], link["degraded"], link.get("link_health"),
+                     link.get("cold_ttd"))
         if linkage_out is not None:
             linkage_out.update(link)
     _replay_put(sig_sha, now)

@@ -22,7 +22,8 @@ import anchor_pair as ap
 _DEFAULTS = {"db": None, "anchor_priv": None, "leaf_priv": None, "tier": None,
              "cold_priv": None, "hot_pub": None, "root_ref": None, "pin": None,
              "renewal": False, "pub": None, "priv": None, "reason": None,
-             "target": None, "vouch_priv": [], "leaf": None, "leaf_pub": None}
+             "target": None, "vouch_priv": [], "leaf": None, "leaf_pub": None,
+             "window_start": None}
 
 
 def boot_ledger():
@@ -209,6 +210,129 @@ class TestAnchorPair(unittest.TestCase):
             self.assertTrue(ok); self.assertEqual(out["penalty"], ap.COLLAPSE_COST)
         ok, out = run("collapse", db=self.db, leaf_priv=privfile(leaves[ap.COLLAPSE_MAX][0]))
         self.assertFalse(ok); self.assertEqual(out["error"], "collapse_throttled")
+
+    # 11. ruling 1 (dormancy): read-time derived, fifth link-health value; last-act
+    # fallback for never-acted leaves; a trust signal, NOT a deadline (still admitted).
+    def test_dormancy_read_time(self):
+        apriv, apub = new_key(); lpriv, lpub = new_key()
+        deposit(self.db, lpriv, lpub)
+        run("pair", db=self.db, anchor_priv=privfile(apriv), leaf_priv=privfile(lpriv))
+        leaf = lg.key_id_of(lpub)
+        _, _, link = lg.lookup(self.db, leaf)
+        self.assertEqual(link["link_health"], "healthy")   # acted now -> not dormant
+        con = sqlite3.connect(self.db)   # an old attest: last act 40d ago (v3: deposit v1, pairing v2)
+        old = "2026-11-06T00:00:00.000Z"
+        con.execute("INSERT INTO seams_ledger (key,version,content,tags,kind,appended_at)"
+                    " VALUES (?,3,?,'','attest',?)", (leaf, "{}", old))
+        con.commit(); con.close()
+        _, _, link = lg.lookup(self.db, leaf)
+        self.assertEqual(link["link_health"], "dormant")   # derived, never stored
+        # never-acted leaf: last-act fallback = the pairing's paired_at (stale -> dormant)
+        con = sqlite3.connect(self.db)
+        ap._put(con, lg.key_id_of(new_key()[1]), "key_pairing",
+                {"anchor": lg.key_id_of(apub), "leaf": "x", "paired_at": old}, None, None)
+        con.commit(); con.close()
+        stale_leaf = None
+        for k, c in sqlite3.connect(self.db).execute(
+                "SELECT key,content FROM seams_ledger WHERE kind='key_pairing'"):
+            if json.loads(c).get("paired_at") == old: stale_leaf = k
+        _, _, link = lg.lookup(self.db, stale_leaf)
+        self.assertEqual(link["link_health"], "dormant")   # fallback fired
+        # trust signal not deadline: the dormant, deposited leaf is still admitted
+        st, _, _ = lg.lookup(self.db, leaf)
+        self.assertEqual(st, "admitted")
+
+    # 12. ruling 2 (thief acts): invalidate requires the stolen leaf's future-act
+    # tombstone; the declaration is a public row with a reason field; window scoping.
+    def test_thief_act_invalidation(self):
+        lpriv, lpub = new_key(); leaf = lg.key_id_of(lpub)
+        deposit(self.db, lpriv, lpub)
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO seams_ledger (key,version,content,tags,kind,appended_at)"
+                    " VALUES (?,2,?,'','attest',?)", (leaf, "{}", ac.now_utc()))   # v2: deposit is v1
+        con.commit(); con.close()
+        ok, out = run("invalidate", db=self.db, pub=lpub, leaf=lpub,
+                      priv=privfile(lpriv), reason="stolen")
+        self.assertFalse(ok); self.assertEqual(out["error"], "no_future_act_tombstone")
+        env = kd.revocation_envelope(lpub, "compromised")   # future-act tombstone
+        kd.append_revocation(self.db, lpub, env, ac.sign_body(lpriv, env))
+        ok, out = run("invalidate", db=self.db, pub=lpub, leaf=lpub,
+                      priv=privfile(lpriv), reason="stolen")
+        self.assertTrue(ok); self.assertEqual(out["reason"], "stolen")
+        con = sqlite3.connect(self.db)
+        row = con.execute("SELECT content FROM seams_ledger WHERE kind='act_invalidation'").fetchone()
+        con.close()
+        self.assertEqual(json.loads(row[0])["reason"], "stolen")   # public reason field
+        self.assertEqual(json.loads(row[0])["window"]["end"], env["revoked_at"])
+
+    # 13. ruling 3 (cold succession): checkin re-stamps a dead cold; compound
+    # cold+hot loss is TERMINAL; time-to-dead is in-envelope.
+    def test_cold_succession_terminal(self):
+        hot1, hot1pub = new_key()
+        con = sqlite3.connect(self.db)
+        stale = {"hot_pub": hot1pub, "minted_at": "2020-01-01T00:00:00.000Z", "root_ref": "pin"}
+        ap._put(con, lg.key_id_of(hot1pub), "anchor_mint", stale,
+                ac.sign_body(self.cold, stale), kd.writer_id_of_pub(self.coldpub))
+        con.commit(); con.close()
+        hot2, hot2pub = new_key()
+        ok, _ = run("checkin", db=self.db, cold_priv=privfile(self.cold), hot_pub=hot2pub,
+                    root_ref="pin", pin=self.pin)
+        self.assertTrue(ok)   # write-as-check-in breaks the dead-cold fixed point
+        # compound loss: anchor A tombstoned AND its cold dead -> terminal
+        apriv, apub = new_key(); lpriv, lpub = new_key()
+        con = sqlite3.connect(self.db)
+        ap._put(con, lg.key_id_of(apub), "anchor_mint",
+                {"hot_pub": apub, "minted_at": "2020-01-01T00:00:00.000Z", "root_ref": "pin"},
+                ac.sign_body(self.cold, {}), kd.writer_id_of_pub(self.coldpub))
+        con.commit(); con.close()
+        run("pair", db=self.db, anchor_priv=privfile(apriv), leaf_priv=privfile(lpriv))
+        env = kd.revocation_envelope(apub, "lost")
+        kd.append_revocation(self.db, apub, env, ac.sign_body(apriv, env))
+        _, _, link = lg.lookup(self.db, lg.key_id_of(lpub))
+        self.assertTrue(link["degraded"]); self.assertTrue(link["terminal"])
+        self.assertLessEqual(link["cold_ttd"], 0)   # time-to-dead in-envelope
+
+    # 14. ruling 4 (lattice): dispute eligible from the paired leaf OR its anchor,
+    # never a stranger; leaf self-revocation is unconditional (one death path).
+    def test_lattice_signer_matrix(self):
+        apriv, apub = new_key(); lpriv, lpub = new_key()
+        run("pair", db=self.db, anchor_priv=privfile(apriv), leaf_priv=privfile(lpriv))
+        opriv, opub = new_key()   # stranger anchor (not this leaf's)
+        ok, out = run("dispute", db=self.db, leaf_priv=privfile(lpriv), anchor_priv=privfile(opriv))
+        self.assertFalse(ok); self.assertEqual(out["error"], "dispute_ineligible")
+        ok, _ = run("dispute", db=self.db, leaf_priv=privfile(lpriv), anchor_priv=privfile(apriv))
+        self.assertTrue(ok)   # its own anchor
+        l2, l2pub = new_key()
+        run("pair", db=self.db, anchor_priv=privfile(apriv), leaf_priv=privfile(l2))
+        ok, _ = run("dispute", db=self.db, leaf_priv=privfile(l2))
+        self.assertTrue(ok)   # the paired leaf itself (fresh leaf: no open dispute)
+        ok, out = run("dispute", db=self.db, leaf_priv=privfile(l2))
+        self.assertFalse(ok); self.assertEqual(out["error"], "dispute_open")   # one open dispute per leaf
+        # leaf revokes itself unconditionally: no anchor consent needed
+        env = kd.revocation_envelope(lpub, "self")
+        out = kd.append_revocation(self.db, lpub, env, ac.sign_body(lpriv, env))
+        self.assertEqual(out["kind"], "key_revocation")
+
+    # 15. promote quorum-path fan-out stays bounded: only the target's OWN anchor's
+    # leaves migrate (regression: the quorum path once fanned out over ALL pairings).
+    def test_promote_quorum_fanout_bounded(self):
+        apriv, apub = new_key()   # dead anchor A: leaves L1 (target), L2
+        l1, l1pub = new_key(); l2, l2pub = new_key()
+        run("pair", db=self.db, anchor_priv=privfile(apriv), leaf_priv=privfile(l1))
+        run("pair", db=self.db, anchor_priv=privfile(apriv), leaf_priv=privfile(l2))
+        bpriv, _ = new_key(); cpriv, _ = new_key(); dpriv, _ = new_key()
+        for vp in (bpriv, cpriv, dpriv):   # vouches under DISTINCT anchors B, C, D
+            run("pair", db=self.db, anchor_priv=privfile(new_key()[0]), leaf_priv=privfile(vp))
+        for vp in (bpriv, cpriv, dpriv):
+            run("quorum", db=self.db, vouch_priv=privfile(vp), target=lg.key_id_of(l1pub))
+        ok, out = run("promote", db=self.db, leaf_priv=privfile(l1),
+                      vouch_priv=[privfile(bpriv), privfile(cpriv), privfile(dpriv)])
+        self.assertTrue(ok); self.assertEqual(out["migrated"], 2)   # L1 + L2, not all
+        con = sqlite3.connect(self.db)
+        mig = {r[0] for r in con.execute(
+            "SELECT key FROM seams_ledger WHERE kind='leaf_migration'")}
+        con.close()
+        self.assertEqual(mig, {lg.key_id_of(l1pub), lg.key_id_of(l2pub)})
 
 
 if __name__ == "__main__":

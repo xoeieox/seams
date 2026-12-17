@@ -230,6 +230,10 @@ class H(BaseHTTPRequestHandler):
             return self._send(504, {"error": "reply_timeout"})
         if link.get("degraded"):
             payload["degraded"] = True
+        if link.get("link_health"):
+            payload["link_health"] = link["link_health"]
+        if link.get("cold_ttd") is not None:
+            payload["cold_ttd"] = link["cold_ttd"]   # ruling 3: gate-side time-to-dead
         self._send(200, payload)
 
     def do_deposit(self):
