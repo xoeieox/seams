@@ -7,9 +7,10 @@ acting identity; the anchor link is PRIVATE connective tissue (D2), sealed at re
 9 row kinds: key_pairing, anchor_mint, quorum_vouch, leaf_migration, leaf_unpair,
 anchor_collapse, act_invalidation, pair_dispute + reused key_revocation. Write-time
 invariants: one active pairing/leaf (tx-wrapped read-then-write), cold seeded before hot,
-mint sig vs pinned cold key, tombstoned signers rejected, M=8 leaves/anchor, collapse
-throttled (3/anchor/window) + priced (1 trust unit), dead-cold blocks new-hot mints with a
-renewal exception. Gate third state: linked | link-exists-undisclosed | no-link; degraded
+mint sig vs pinned cold key, tombstoned signers rejected (incl. a tombstoned COLD at mint),
+M=8 leaves/anchor, collapse throttled (3/anchor/window) + priced (1 trust unit DEBITED at
+write time from the identity's recorded trust cost, verified against prior penalties),
+dead-cold blocks new-hot mints with a renewal exception. Gate third state: linked | link-exists-undisclosed | no-link; degraded
 DERIVED at read time. Box: X25519(leaf priv, anchor pub) + Salsa20 stream + Poly1305,
 24-byte nonce prefix. Secrets by path only (--priv PATH).
 
@@ -41,6 +42,7 @@ COLD_GRACE_WINDOW = lg.COLD_GRACE_WINDOW   # addition A: dead iff now >= stamp +
 COLLAPSE_WINDOW = 86400
 COLLAPSE_MAX = 3                   # per ANCHOR per window (addition B)
 COLLAPSE_COST = 1                  # trust-unit floor, debited at write time
+TRUST_BASE = 5                     # recorded trust cost per identity (C2 trust ledger)
 M = 8                              # leaves-per-anchor cap
 K_MIN, K_MAX = 3, 5                # quorum size
 SEAL_ENC = "x25519-xsalsa20-poly1305"
@@ -140,6 +142,29 @@ def _tombstoned(con, key_id):
     r = con.execute("SELECT kind FROM seams_ledger WHERE key=? ORDER BY version DESC LIMIT 1", (key_id,)).fetchone()
     return bool(r and r[0] == "key_revocation")
 
+def _trust_debits(con, key_id):
+    """C2: prior trust debits for ONE identity - collapse penalties + quorum costs.
+    The same ledger for both (spec: 'the same ledger as quorum cost')."""
+    a = con.execute("SELECT COALESCE(SUM(CAST(json_extract(content,'$.penalty') AS INTEGER)),0)"
+                    " FROM seams_ledger WHERE key=? AND kind='anchor_collapse'", (key_id,)).fetchone()[0]
+    b = con.execute("SELECT COALESCE(SUM(CAST(json_extract(content,'$.trust_cost') AS INTEGER)),0)"
+                    " FROM seams_ledger WHERE key=? AND kind='quorum_vouch'", (key_id,)).fetchone()[0]
+    return a + b
+
+def _debit(con, key_id, cost):
+    """C2: write-time trust debit, verified against prior penalties for that identity.
+    Returns the balance AFTER the debit; trust_exhausted when the recorded trust cost
+    no longer covers it. The self-declared penalty field alone is not the price."""
+    bal = TRUST_BASE - _trust_debits(con, key_id)
+    if bal < cost:
+        raise _die("trust_exhausted")
+    return bal - cost
+
+def _signer_ok(kind, role):
+    """L1: SIGNER_MATRIX is the enforcement surface - a write path's signer role must
+    be one of the matrix's eligible roles for that kind (no per-path edge rules)."""
+    return role in SIGNER_MATRIX[kind].split("|")
+
 def _active(con, leaf):
     r = _latest(con, leaf, ("key_pairing", "leaf_unpair", "leaf_migration"))
     return r if r and r[0] in ("key_pairing", "leaf_migration") else None
@@ -169,6 +194,7 @@ def cmd_pair(a):
         lpriv = ac.load_priv(a.leaf_priv); lpub = ac.pub_b64_of(lpriv)
         leaf, anchor = lg.key_id_of(lpub), lg.key_id_of(apub)
         if _tombstoned(con, anchor): raise _die("tombstoned_signer")
+        if not _signer_ok("key_pairing", "anchor"): raise _die("signer_ineligible")
         if _active(con, leaf): raise _die("active_pairing_exists")
         if _leaves(con, anchor) >= M: raise _die("m_cap")
         paired_at = ac.now_utc()   # one stamp: sealed payload and row agree
@@ -185,6 +211,9 @@ def cmd_mint(a):
         cpriv = ac.load_priv(a.cold_priv); cpub = ac.pub_b64_of(cpriv); cold = lg.key_id_of(cpub)
         if not con.execute("SELECT 1 FROM seams_ledger WHERE key=? AND kind='key_deposit'", (cold,)).fetchone():
             raise _die("cold_not_seeded")
+        # C1: a tombstoned cold root may not mint (same _tombstoned check as pair/promote).
+        if _tombstoned(con, cold): raise _die("tombstoned_signer")
+        if not _signer_ok("anchor_mint", "cold"): raise _die("signer_ineligible")
         content = {"hot_pub": a.hot_pub, "minted_at": ac.now_utc(), "root_ref": a.root_ref}
         if a.renewal: content["renewal"] = True
         sig = ac.sign_body(cpriv, content)
@@ -205,6 +234,7 @@ def cmd_unpair(a):
     def run(con):
         lpriv = ac.load_priv(a.leaf_priv); lpub = ac.pub_b64_of(lpriv); leaf = lg.key_id_of(lpub)
         if not _active(con, leaf): raise _die("no_active_pairing")
+        if not _signer_ok("leaf_unpair", "leaf"): raise _die("signer_ineligible")
         body = {"leaf": leaf, "unpaired_at": ac.now_utc(), "reason": a.reason}
         v = _put(con, leaf, "leaf_unpair", body, ac.sign_body(lpriv, body), kd.writer_id_of_pub(lpub))
         return {"ok": True, "kind": "leaf_unpair", "key": leaf, "version": v}
@@ -217,15 +247,19 @@ def cmd_quorum(a):
         if not act: raise _die("no_active_pairing")
         if act[0] == "key_pairing" and _tombstoned(con, json.loads(act[1]).get("anchor")):
             raise _die("quorum_ineligible")   # latest ACTIVE pairing signed by a tombstoned anchor
+        if not _signer_ok("quorum_vouch", "vouching-leaf"): raise _die("signer_ineligible")
+        bal = _debit(con, vleaf, COLLAPSE_COST)   # C2: quorum cost DEBITED, not just recorded
         content = {"target": a.target, "vouch_leaf": vleaf, "anchor": json.loads(act[1]).get("anchor"),
-                   "trust_cost": len(a.vouch_priv) * COLLAPSE_COST}
+                   "trust_cost": COLLAPSE_COST, "trust_balance_after": bal}
         v = _put(con, vleaf, "quorum_vouch", content, ac.sign_body(vpriv, content), kd.writer_id_of_pub(vpub))
-        return {"ok": True, "kind": "quorum_vouch", "key": vleaf, "version": v}
+        return {"ok": True, "kind": "quorum_vouch", "key": vleaf, "version": v, "trust_balance_after": bal}
     print(json.dumps(_tx(_con(a.db), run)))
 
 def cmd_promote(a):
     def run(con):
         ppriv = ac.load_priv(a.leaf_priv); ppub = ac.pub_b64_of(ppriv); pleaf = lg.key_id_of(ppub)
+        if not _signer_ok("leaf_migration", "new-anchor" if a.anchor_priv else "quorum"):
+            raise _die("signer_ineligible")
         old = None
         if a.anchor_priv:
             old = lg.key_id_of(ac.pub_b64_of(ac.load_priv(a.anchor_priv)))
@@ -238,6 +272,7 @@ def cmd_promote(a):
             anchors = {json.loads(c).get("anchor") for (c,) in con.execute(
                 "SELECT content FROM seams_ledger WHERE kind='quorum_vouch' AND json_extract(content,'$.target')=?", (pleaf,))}
             if len(anchors) < K_MIN: raise _die("quorum_short")
+            if len(anchors) > K_MAX: raise _die("quorum_over")   # L4: K_MAX caps the quorum path
         if _active(con, pleaf):
             _put(con, pleaf, "leaf_unpair", {"leaf": pleaf, "unpaired_at": ac.now_utc(), "reason": "promoted"},
                  ac.sign_body(ppriv, {"leaf": pleaf}), kd.writer_id_of_pub(ppub))
@@ -264,10 +299,13 @@ def cmd_collapse(a):
                         "AND json_extract(content,'$.anchor')=? AND appended_at >= datetime('now',?)",
                         (anchor, "-86400 seconds")).fetchone()[0]
         if n >= COLLAPSE_MAX: raise _die("collapse_throttled")   # per ANCHOR, not per leaf
+        if not _signer_ok("anchor_collapse", "collapsing-leaf"): raise _die("signer_ineligible")
+        bal = _debit(con, leaf, COLLAPSE_COST)   # C2: write-time debit, verified vs prior penalties
         content = {"leaf": leaf, "anchor": anchor, "penalty": COLLAPSE_COST,
-                   "collapsed_at": ac.now_utc()}
+                   "trust_balance_after": bal, "collapsed_at": ac.now_utc()}
         v = _put(con, leaf, "anchor_collapse", content, ac.sign_body(lpriv, content), kd.writer_id_of_pub(lpub))
-        return {"ok": True, "kind": "anchor_collapse", "key": leaf, "version": v, "penalty": COLLAPSE_COST}
+        return {"ok": True, "kind": "anchor_collapse", "key": leaf, "version": v,
+                "penalty": COLLAPSE_COST, "trust_balance_after": bal}
     print(json.dumps(_tx(_con(a.db), run)))
 
 def cmd_invalidate(a):
@@ -279,6 +317,7 @@ def cmd_invalidate(a):
         leaf = lg.key_id_of(a.leaf)
         if not _tombstoned(con, leaf):
             raise _die("no_future_act_tombstone")   # stolen leaf must be tombstoned first
+        if not _signer_ok("act_invalidation", "leaf-holder"): raise _die("signer_ineligible")
         rev = con.execute("SELECT appended_at FROM seams_ledger WHERE key=? AND kind='key_revocation' "
                           "ORDER BY version DESC LIMIT 1", (lg.key_id_of(a.pub),)).fetchone()
         if not rev: raise _die("no_revocation")
@@ -290,8 +329,10 @@ def cmd_invalidate(a):
                    "window": {"start": a.window_start, "end": rev[0]},
                    "act_hashes": hashes, "declared_at": ac.now_utc()}
         if not a.reason: raise _die("reason_required")   # public row, reason field
+        spriv = ac.load_priv(a.priv)
+        # L6: the writer is set (signer's writer id), never None.
         v = _put(con, leaf, "act_invalidation", content,
-                 ac.sign_body(ac.load_priv(a.priv), content), None)
+                 ac.sign_body(spriv, content), kd.writer_id_of_pub(ac.pub_b64_of(spriv)))
         return {"ok": True, "kind": "act_invalidation", "acts": len(hashes),
                 "reason": a.reason, "version": v}
     print(json.dumps(_tx(_con(a.db), run)))
@@ -308,6 +349,8 @@ def cmd_dispute(a):
         leaf = lg.key_id_of(ac.pub_b64_of(ac.load_priv(a.leaf_priv))) if a.leaf_priv else sid
         act = _active(con, leaf)
         if not act: raise _die("no_active_pairing")
+        if not _signer_ok("pair_dispute", "anchor" if a.anchor_priv else "paired-leaf"):
+            raise _die("signer_ineligible")
         paired = json.loads(act[1]).get("leaf")
         if sid != paired and sid != json.loads(act[1]).get("anchor"):
             raise _die("dispute_ineligible")   # only the paired leaf or its anchor

@@ -234,6 +234,8 @@ class H(BaseHTTPRequestHandler):
             payload["link_health"] = link["link_health"]
         if link.get("cold_ttd") is not None:
             payload["cold_ttd"] = link["cold_ttd"]   # ruling 3: gate-side time-to-dead
+        if link.get("terminal"):
+            payload["terminal"] = True   # L3: compound cold+hot loss surfaced at HTTP
         self._send(200, payload)
 
     def do_deposit(self):

@@ -272,5 +272,9 @@ def gate(body, db_path, now=None, linkage_out=None):
                      link.get("cold_ttd"))
         if linkage_out is not None:
             linkage_out.update(link)
+    else:
+        # L2: no-link answers are logged too - the gate log carries the full
+        # third-state distribution, not just the linked/undisclosed cases.
+        _log_linkage(key, "no-link", False)
     _replay_put(sig_sha, now)
     return None

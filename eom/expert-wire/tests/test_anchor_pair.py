@@ -6,7 +6,8 @@ migrated-leaf quorum eligibility, vouch re-seal decryption, pair-by-tombstoned-
 anchor rejection, plus a test-local cold-pin fixture (keeps mint write-time
 verification off the k1p ops pin install), M-cap, zero-migration, the gate
 third state + degraded flag + gate-log line, and collapse throttle/price.
-10 tests max (envelope).
+Fixer pass (PR #17): + C1 tombstoned-cold mint rejection, + C2 write-time trust
+debit (collapse + quorum), + L4 K_MAX quorum cap. 18 tests.
 """
 import io, contextlib, json, os, sqlite3, subprocess, sys, tempfile, time, unittest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -198,6 +199,14 @@ class TestAnchorPair(unittest.TestCase):
         run("unpair", db=self.db, leaf_priv=privfile(lpriv))
         _, _, link = lg.lookup(self.db, lg.key_id_of(lpub))
         self.assertIsNone(link)   # retired reads as no-link
+        # L2: the no-link answer is logged too (full third-state distribution)
+        logf2 = tempfile.mkstemp(suffix=".jsonl")[1]; old2 = lg.GATE_LOG; lg.GATE_LOG = logf2
+        body2 = {"question": "q?", "opt_out": False, "ts": time.time(), "key": lg.key_id_of(lpub)}
+        body2["sig"] = ac.sign_body(lpriv, body2)
+        lg.gate(body2, self.db)
+        lg.GATE_LOG = old2
+        line2 = json.loads(open(logf2).read().strip())
+        self.assertEqual(line2["linkage_state"], "no-link"); self.assertFalse(line2["degraded"])
 
     # 10. collapse throttle + price: 4th collapse per ANCHOR in window rejected; penalty recorded.
     def test_collapse_throttle_price(self):
@@ -260,10 +269,11 @@ class TestAnchorPair(unittest.TestCase):
                       priv=privfile(lpriv), reason="stolen")
         self.assertTrue(ok); self.assertEqual(out["reason"], "stolen")
         con = sqlite3.connect(self.db)
-        row = con.execute("SELECT content FROM seams_ledger WHERE kind='act_invalidation'").fetchone()
+        row = con.execute("SELECT content, writer FROM seams_ledger WHERE kind='act_invalidation'").fetchone()
         con.close()
         self.assertEqual(json.loads(row[0])["reason"], "stolen")   # public reason field
         self.assertEqual(json.loads(row[0])["window"]["end"], env["revoked_at"])
+        self.assertTrue(row[1])   # L6: writer set on act_invalidation rows, never None
 
     # 13. ruling 3 (cold succession): checkin re-stamps a dead cold; compound
     # cold+hot loss is TERMINAL; time-to-dead is in-envelope.
@@ -333,6 +343,66 @@ class TestAnchorPair(unittest.TestCase):
             "SELECT key FROM seams_ledger WHERE kind='leaf_migration'")}
         con.close()
         self.assertEqual(mig, {lg.key_id_of(l1pub), lg.key_id_of(l2pub)})
+
+    # 16. C1: a mint signed by a TOMBSTONED cold root is rejected at write time
+    # (same _tombstoned check cmd_pair/cmd_promote use); checkin inherits it.
+    def test_mint_by_tombstoned_cold(self):
+        env = kd.revocation_envelope(self.coldpub, "rotated")
+        kd.append_revocation(self.db, self.coldpub, env, ac.sign_body(self.cold, env))
+        hot, hotpub = new_key()
+        ok, out = run("mint", db=self.db, cold_priv=privfile(self.cold), hot_pub=hotpub,
+                      root_ref="pin", pin=self.pin)
+        self.assertFalse(ok); self.assertEqual(out["error"], "tombstoned_signer")
+        ok, out = run("checkin", db=self.db, cold_priv=privfile(self.cold), hot_pub=hotpub,
+                      root_ref="pin", pin=self.pin)
+        self.assertFalse(ok); self.assertEqual(out["error"], "tombstoned_signer")
+
+    # 17. C2: the collapse penalty is a write-time DEBIT from the identity's
+    # recorded trust cost, verified against prior penalties - not a self-declared
+    # field; the quorum trust_cost debits the vouching leaf the same way.
+    def test_collapse_quorum_trust_debit(self):
+        apriv, apub = new_key(); l1, _ = new_key()
+        run("pair", db=self.db, anchor_priv=privfile(apriv), leaf_priv=privfile(l1))
+        ok, out = run("collapse", db=self.db, leaf_priv=privfile(l1))
+        self.assertTrue(ok)
+        self.assertEqual(out["trust_balance_after"], ap.TRUST_BASE - ap.COLLAPSE_COST)
+        con = sqlite3.connect(self.db)
+        row = con.execute("SELECT content FROM seams_ledger WHERE kind='anchor_collapse'").fetchone()
+        con.close()
+        self.assertEqual(json.loads(row[0])["trust_balance_after"],
+                         ap.TRUST_BASE - ap.COLLAPSE_COST)   # debit recorded in the row
+        # exhaustion: the DEBIT follows the identity across re-anchors (the
+        # per-anchor throttle resets on re-anchor; one-anchor-per-leaf forces it)
+        self.assertTrue(run("collapse", db=self.db, leaf_priv=privfile(l1))[0])
+        self.assertTrue(run("collapse", db=self.db, leaf_priv=privfile(l1))[0])
+        for _ in range(2):   # 2 more after re-anchoring (total debits = TRUST_BASE)
+            self.assertTrue(run("unpair", db=self.db, leaf_priv=privfile(l1))[0])
+            run("pair", db=self.db, anchor_priv=privfile(new_key()[0]), leaf_priv=privfile(l1))
+            self.assertTrue(run("collapse", db=self.db, leaf_priv=privfile(l1))[0])
+        self.assertTrue(run("unpair", db=self.db, leaf_priv=privfile(l1))[0])
+        run("pair", db=self.db, anchor_priv=privfile(new_key()[0]), leaf_priv=privfile(l1))
+        ok, out = run("collapse", db=self.db, leaf_priv=privfile(l1))
+        self.assertFalse(ok); self.assertEqual(out["error"], "trust_exhausted")
+        # quorum cost debits the vouching leaf too (same ledger)
+        v, _ = new_key()
+        run("pair", db=self.db, anchor_priv=privfile(new_key()[0]), leaf_priv=privfile(v))
+        ok, out = run("quorum", db=self.db, vouch_priv=privfile(v), target="X")
+        self.assertTrue(ok)
+        self.assertEqual(out["trust_balance_after"], ap.TRUST_BASE - ap.COLLAPSE_COST)
+
+    # 18. L4: the quorum path enforces K_MAX - more than K_MAX distinct-anchor
+    # vouches is rejected at write time.
+    def test_quorum_k_max(self):
+        t, tpub = new_key()
+        vouches = []
+        for _ in range(ap.K_MAX + 1):
+            vp, _ = new_key()
+            run("pair", db=self.db, anchor_priv=privfile(new_key()[0]), leaf_priv=privfile(vp))
+            run("quorum", db=self.db, vouch_priv=privfile(vp), target=lg.key_id_of(tpub))
+            vouches.append(vp)
+        ok, out = run("promote", db=self.db, leaf_priv=privfile(t),
+                      vouch_priv=[privfile(vp) for vp in vouches])
+        self.assertFalse(ok); self.assertEqual(out["error"], "quorum_over")
 
 
 if __name__ == "__main__":
